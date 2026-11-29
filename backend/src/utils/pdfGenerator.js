@@ -179,11 +179,21 @@ export const generateQuotationPDF = (quote) => {
          .font('Montserrat')
          .text('SHOOT LOGISTICS', 320, coordsY + 10);
 
-      const eventDateStr = quote.eventDate ? new Date(quote.eventDate).toLocaleDateString('en-US', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric'
-      }) : 'N/A';
+      let eventDateStr = 'N/A';
+      if (quote.eventDate) {
+        const d = new Date(quote.eventDate);
+        if (!isNaN(d.getTime())) {
+          const createdTime = quote.createdAt ? new Date(quote.createdAt).getTime() : null;
+          const isAutoDefaulted = createdTime && Math.abs(d.getTime() - createdTime) < 15000;
+          if (!isAutoDefaulted) {
+            eventDateStr = d.toLocaleDateString('en-US', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric'
+            });
+          }
+        }
+      }
          
       doc.fillColor(COLOR_GRAY)
          .font('Montserrat')
@@ -471,20 +481,27 @@ export const generateQuotationPDF = (quote) => {
         doc.y += 8;
       }
 
-      // Check if user didn't add Additional Album Sheets
-      const hasAdditionalAlbumSheets = (Number(quote.album?.sheets || 0) > 0) || 
-        (Array.isArray(quote.extraAlbums) && quote.extraAlbums.some(e => Number(e.sheets || 0) > 0)) ||
-        (typeof quote.album?.albumType === 'string' && /additional sheets/i.test(quote.album.albumType));
+      // Album Note: if album added, specify extra album sheet cost; else general album sheet note
+      const hasAlbumAdded = Boolean(
+        quote.album?.albumType ||
+        (quote.album?.cost && quote.album.cost > 0) ||
+        (Number(quote.album?.sheets || 0) > 0) ||
+        (Array.isArray(quote.extraAlbums) && quote.extraAlbums.length > 0) ||
+        (Array.isArray(quote.deliverables) && quote.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || '')))) ||
+        (quote.eventConfigs && Object.values(quote.eventConfigs).some(cfg => cfg?.services && JSON.stringify(cfg.services).toLowerCase().includes('album')))
+      );
 
-      if (!hasAdditionalAlbumSheets) {
-        doc.y += 6;
-        checkPageBreak(22);
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8.5)
-           .font('Montserrat')
-           .text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 60, doc.y, { width: 480 });
-        doc.y += 10;
+      doc.y += 6;
+      checkPageBreak(22);
+      doc.fillColor(COLOR_GOLD)
+         .fontSize(8.5)
+         .font('Montserrat');
+      if (hasAlbumAdded) {
+        doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 60, doc.y, { width: 480 });
+      } else {
+        doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 60, doc.y, { width: 480 });
       }
+      doc.y += 10;
 
       // Bottom border of the table
       doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0).stroke(COLOR_LIGHT_GRAY);
@@ -835,15 +852,23 @@ export const generateEventInvoicePDF = (event) => {
         });
       }
 
-      // Check if user didn't add Additional Album Sheets
-      const hasInvoiceAlbumSheets = Boolean(event.album?.enabled && Number(event.album?.sheets || 0) > 0);
-      if (!hasInvoiceAlbumSheets) {
-        checkPageBreak(25);
-        currentY += 8;
-        doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat')
-           .text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
-        currentY += 16;
+      // Album Note
+      const hasInvoiceAlbumAdded = Boolean(
+        event.album?.enabled ||
+        (event.album?.cost && event.album.cost > 0) ||
+        Number(event.album?.sheets || 0) > 0 ||
+        (Array.isArray(event.deliverables) && event.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
+      );
+
+      checkPageBreak(25);
+      currentY += 8;
+      doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
+      if (hasInvoiceAlbumAdded) {
+        doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 50, currentY, { width: 495 });
+      } else {
+        doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
       }
+      currentY += 16;
 
       // Divider
       checkPageBreak(100);
@@ -1129,13 +1154,28 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
          .font('TheSeasons')
          .text(headerTitle, doc.page.width - 350, 60, { align: 'right', width: 300 });
 
-      const dateDisplay = targetVersion.date 
-        ? new Date(targetVersion.date).toLocaleDateString('en-GB').replace(/\//g, '-')
-        : (event.eventDate ? new Date(event.eventDate).toLocaleDateString('en-GB').replace(/\//g, '-') : new Date().toLocaleDateString('en-GB').replace(/\//g, '-'));
+      const quoteCreatedDate = targetVersion.createdAt 
+        ? new Date(targetVersion.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-')
+        : (event.createdAt ? new Date(event.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-') : new Date().toLocaleDateString('en-GB').replace(/\//g, '-'));
+
+      let shootDateDisplay = 'N/A';
+      if (targetVersion.date) {
+        const d = new Date(targetVersion.date);
+        if (!isNaN(d.getTime())) {
+          shootDateDisplay = d.toLocaleDateString('en-GB').replace(/\//g, '-');
+        }
+      } else if (event.eventDate) {
+        const d = new Date(event.eventDate);
+        const createdTime = event.createdAt ? new Date(event.createdAt).getTime() : null;
+        const isAutoDefaulted = createdTime && Math.abs(d.getTime() - createdTime) < 15000;
+        if (!isNaN(d.getTime()) && !isAutoDefaulted) {
+          shootDateDisplay = d.toLocaleDateString('en-GB').replace(/\//g, '-');
+        }
+      }
 
       doc.fontSize(9)
          .font('Montserrat')
-         .text(`Quotation Date : ${dateDisplay}`, doc.page.width - 320, 88, { align: 'right', width: 270 });
+         .text(`Quotation Date : ${quoteCreatedDate}`, doc.page.width - 320, 88, { align: 'right', width: 270 });
 
       doc.moveTo(50, 115).lineTo(doc.page.width - 50, 115).lineWidth(0.5).stroke(COLOR_GOLD);
 
@@ -1196,7 +1236,7 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
          .fontSize(9)
          .font('Montserrat')
          .text(`Event: ${event.eventName || 'N/A'}`, doc.page.width - 270, coordsY + 28);
-      doc.text(`Date: ${dateDisplay}`, doc.page.width - 270, coordsY + 44);
+      doc.text(`Date: ${shootDateDisplay}`, doc.page.width - 270, coordsY + 44);
       doc.text(`Location: ${event.location || 'Studio / On-Location'}`, doc.page.width - 270, coordsY + 60);
 
       let currentY = coordsY + 100;
@@ -1292,15 +1332,23 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         });
       }
 
-      // Check if user didn't add Additional Album Sheets
-      const hasEventAlbumSheets = Boolean(targetVersion.album?.enabled && Number(targetVersion.album?.sheets || 0) > 0);
-      if (!hasEventAlbumSheets) {
-        checkPageBreak(25);
-        currentY += 8;
-        doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat')
-           .text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
-        currentY += 16;
+      // Album Note
+      const hasEventAlbumAdded = Boolean(
+        targetVersion.album?.enabled ||
+        (targetVersion.album?.cost && targetVersion.album.cost > 0) ||
+        Number(targetVersion.album?.sheets || 0) > 0 ||
+        (Array.isArray(targetVersion.deliverables) && targetVersion.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
+      );
+
+      checkPageBreak(25);
+      currentY += 8;
+      doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
+      if (hasEventAlbumAdded) {
+        doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 50, currentY, { width: 495 });
+      } else {
+        doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
       }
+      currentY += 16;
 
       // Financials Divider & Totals
       checkPageBreak(120);

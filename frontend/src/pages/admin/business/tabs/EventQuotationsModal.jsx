@@ -84,26 +84,58 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
     }
   };
 
-  const populateRevisionDefaults = (ev) => {
+  const populateRevisionDefaults = (ev, sourceVersion = null) => {
     if (!ev) return;
     const activeVerNum = ev.activeVersionNumber || 1;
-    const activeVer = ev.versions?.find(v => v.versionNumber === activeVerNum) || ev.versions?.[0];
+    const activeVer = sourceVersion 
+      || ev.versions?.find(v => v.versionNumber === activeVerNum) 
+      || (ev.versions && ev.versions.length > 0 ? ev.versions[ev.versions.length - 1] : null);
 
     if (activeVer) {
-      // Populate from active version snapshot
-      setSubEvents(
-        (activeVer.subEventList || []).map(se => ({
-          name: se.name,
-          services: (se.services || []).map(s => ({
-            name: s.name,
-            price: Number(s.price || 0),
-            quantity: Number(s.quantity) || 1
+      // Deep clone sub-events and services so user edits don't mutate previous snapshot
+      const clonedSubEvents = (activeVer.subEventList || []).map(se => ({
+        name: se.name,
+        services: (se.services || []).map(s => ({
+          name: s.name,
+          price: Number(s.price || 0),
+          quantity: Number(s.quantity) > 0 ? Number(s.quantity) : 1
+        }))
+      }));
+
+      // If clonedSubEvents is empty, fall back to top-level event subEvents if available
+      if (clonedSubEvents.length === 0 && Array.isArray(ev.subEvents) && ev.subEvents.length > 0) {
+        setSubEvents(
+          ev.subEvents.map(se => ({
+            name: se.name,
+            services: (se.services || []).map(s => ({
+              name: s.name,
+              price: Number(s.price || 0),
+              quantity: 1
+            }))
           }))
+        );
+      } else {
+        setSubEvents(clonedSubEvents);
+      }
+
+      setDeliverables(
+        (activeVer.deliverables || []).map(d => ({
+          name: typeof d === 'string' ? d : d.name,
+          price: Number(d.price || 0)
         }))
       );
-      setDeliverables((activeVer.deliverables || []).map(d => ({ name: d.name, price: Number(d.price || 0) })));
-      setComplimentaries((activeVer.complimentries || []).map(c => ({ name: c.name, price: 0 })));
-      setAddOns((activeVer.addOns || []).map(a => ({ name: a.name, price: Number(a.price || 0) })));
+      setComplimentaries(
+        (activeVer.complimentries || activeVer.complimentaries || []).map(c => ({
+          name: typeof c === 'string' ? c : c.name,
+          price: 0
+        }))
+      );
+      setAddOns(
+        (activeVer.addOns || []).map(a => ({
+          name: typeof a === 'string' ? a : a.name,
+          price: Number(a.price || 0)
+        }))
+      );
       setAlbum({
         enabled: Boolean(activeVer.album?.enabled),
         numberOfAlbums: Number(activeVer.album?.numberOfAlbums) || 1,
@@ -480,7 +512,10 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
           </button>
 
           <button
-            onClick={() => setActiveTab('new-revision')}
+            onClick={() => {
+              populateRevisionDefaults(eventData);
+              setActiveTab('new-revision');
+            }}
             className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
               activeTab === 'new-revision'
                 ? 'border-[var(--color-gold)] text-[var(--color-gold)]'
@@ -537,7 +572,10 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                   </p>
                 </div>
                 <button
-                  onClick={() => setActiveTab('new-revision')}
+                  onClick={() => {
+                    populateRevisionDefaults(eventData);
+                    setActiveTab('new-revision');
+                  }}
                   className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c29d2b] text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 shadow"
                 >
                   <Plus className="w-4 h-4" />
@@ -729,6 +767,20 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                           >
                             <Award className="w-3.5 h-3.5" />
                             {isAgreement ? 'Revoke Agreement' : 'Set as Agreement'}
+                          </button>
+
+                          {/* Create Next Quotation based on this version */}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              populateRevisionDefaults(eventData, ver);
+                              setActiveTab('new-revision');
+                            }}
+                            className="px-3 py-1.5 bg-[#d4af37]/10 hover:bg-[#d4af37]/20 text-[var(--color-gold)] border border-[var(--color-gold)]/40 rounded-lg text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-colors"
+                            title={`Create new quotation revision inheriting items from ${ver.versionName || `Quotation ${ver.versionNumber}`}`}
+                          >
+                            <Plus className="w-3.5 h-3.5 text-green-400" />
+                            + Create Quotation {nextVerNumber} from this
                           </button>
                         </div>
 

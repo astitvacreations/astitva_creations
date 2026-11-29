@@ -6,7 +6,7 @@ const bookingSchema = new mongoose.Schema(
     customerName: { type: String, default: 'Valued Client' },
     email: { type: String, default: '' },
     phone: { type: String, default: '' },
-    eventDate: { type: Date, default: Date.now },
+    eventDate: { type: Date, default: null },
     location: { type: String, default: 'TBD' },
     services: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Service' }],
     subServices: [{ type: String }],

@@ -47,7 +47,7 @@ export const syncQuoteToEvent = async (quote) => {
       customerName: quote.customerName || 'Client',
       email: quote.email || '',
       phone: quote.phone || '',
-      eventDate: quote.eventDate || new Date(),
+      eventDate: quote.eventDate || null,
       location: quote.location || '',
       subEvents,
       deliverables: quote.deliverables || [],
@@ -398,7 +398,7 @@ export const updateQuoteRequest = async (req, res) => {
             customerName: booking.customerName,
             email: booking.email,
             phone: booking.phone,
-            eventDate: booking.eventDate || new Date(),
+            eventDate: booking.eventDate || null,
             location: booking.location || 'TBD',
             duration: 'Full Day', // Default assumption
             estimatedPrice: booking.estimatedPrice || 0,

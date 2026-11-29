@@ -50,7 +50,7 @@ const eventSchema = new mongoose.Schema(
     customerName: { type: String, default: 'Client' },
     email: { type: String, default: '' },
     phone: { type: String, default: '' },
-    eventDate: { type: Date, default: Date.now },
+    eventDate: { type: Date, default: null },
     location: { type: String, default: '' },
     subEvents: [{
       name: { type: String, default: 'Event' },

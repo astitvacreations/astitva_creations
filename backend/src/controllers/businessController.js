@@ -43,15 +43,10 @@ export const getBusinessOverview = async (req, res) => {
     const searchCondition = buildSearchQuery(req);
     const query = { ...dateQuery, ...searchCondition };
 
-    // Business calculations are based purely on events, excluding unconfirmed quote inquiries
+    // Business calculations are based purely on confirmed/completed events
     const eventFilter = {
       ...query,
-      status: { $nin: ['CANCELLED', 'LOST'] },
-      $or: [
-        { quoteId: { $exists: false } },
-        { quoteId: null },
-        { quoteId: { $exists: true, $ne: null }, status: { $in: ['CONFIRMED', 'COMPLETED'] } }
-      ]
+      status: { $in: ['CONFIRMED', 'COMPLETED'] }
     };
 
     const events = await Event.find(eventFilter);
@@ -220,15 +215,10 @@ export const getBusinessEvents = async (req, res) => {
     const searchCondition = buildSearchQuery(req);
     const query = { ...dateQuery, ...searchCondition };
 
-    // Only confirmed quote events and direct events are displayed in Events
+    // Only confirmed or completed events are displayed in Events tab
     const eventFilter = {
       ...query,
-      status: { $nin: ['CANCELLED', 'LOST'] },
-      $or: [
-        { quoteId: { $exists: false } },
-        { quoteId: null },
-        { quoteId: { $exists: true, $ne: null }, status: { $in: ['CONFIRMED', 'COMPLETED'] } }
-      ]
+      status: { $in: ['CONFIRMED', 'COMPLETED'] }
     };
 
     const events = await Event.find(eventFilter).sort({ eventDate: -1 });

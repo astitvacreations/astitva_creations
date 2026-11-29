@@ -85,6 +85,35 @@ export const getEventById = async (req, res) => {
 
 export const createEvent = async (req, res) => {
   try {
+    // Prevent duplicate event creation for the same quote inquiry
+    if (req.body.quoteId) {
+      const existing = await Event.findOne({ quoteId: req.body.quoteId });
+      if (existing) {
+        await ensureEventVersions(existing);
+        return res.status(200).json({ success: true, data: existing, message: 'Existing event returned' });
+      }
+    }
+
+    // Check if an event already exists for this client to prevent duplicate records
+    if (req.body.customerName && req.body.phone) {
+      const normPhone = (req.body.phone || '').replace(/\D/g, '').slice(-10);
+      if (normPhone && normPhone.length === 10) {
+        const phoneRegex = new RegExp(normPhone + '$');
+        const existingByPhone = await Event.findOne({
+          customerName: new RegExp(`^${req.body.customerName.trim()}$`, 'i'),
+          phone: phoneRegex
+        });
+        if (existingByPhone) {
+          if (req.body.quoteId && !existingByPhone.quoteId) {
+            existingByPhone.quoteId = req.body.quoteId;
+            await existingByPhone.save();
+          }
+          await ensureEventVersions(existingByPhone);
+          return res.status(200).json({ success: true, data: existingByPhone, message: 'Existing event returned' });
+        }
+      }
+    }
+
     const event = await Event.create(req.body);
     await ensureEventVersions(event);
     res.status(201).json({ success: true, data: event });

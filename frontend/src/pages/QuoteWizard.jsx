@@ -680,7 +680,7 @@ export default function QuoteWizard() {
         customerName: formData.customerName || 'Premium Client',
         email: formData.email || 'client@astitvacreations.com',
         phone: formData.phone || 'N/A',
-        eventDate: formData.eventDate || new Date(),
+        eventDate: formData.eventDate || null,
         location: formData.location || 'India',
         notes: formData.notes || '',
         selectedEvents,
@@ -1812,11 +1812,11 @@ export default function QuoteWizard() {
                                 </span>
                               </div>
                             )}
-                            {(!albumSheets || albumSheets <= 0) && (
-                              <div className="text-[11px] text-[var(--color-gold)]/90 italic pt-1">
-                                (* Note: If you want an album, it costs 500 rupees per each sheet.)
-                              </div>
-                            )}
+                            <div className="text-[11px] text-[var(--color-gold)]/90 italic pt-1">
+                              {Object.keys(albumQuantities).length > 0
+                                ? '(* Note: if you want extra album , each sheet costs 500 rupees)'
+                                : '(* Note: If you want an album, it costs 500 rupees per each sheet.)'}
+                            </div>
                           </div>
                         )}
 
@@ -2278,13 +2278,13 @@ export default function QuoteWizard() {
                 </tr>
               )}
 
-              {(!albumSheets || albumSheets <= 0) && (
-                <tr style={{ borderBottom: '0.5pt solid #222' }}>
-                  <td colSpan={2} style={{ padding: '6px 8px', color: '#B19247', fontSize: '8pt', fontStyle: 'italic' }}>
-                    (* Note: If you want an album, it costs 500 rupees per each sheet.)
-                  </td>
-                </tr>
-              )}
+              <tr style={{ borderBottom: '0.5pt solid #222' }}>
+                <td colSpan={2} style={{ padding: '6px 8px', color: '#B19247', fontSize: '8pt', fontStyle: 'italic' }}>
+                  {Object.keys(albumQuantities).length > 0
+                    ? '(* Note: if you want extra album , each sheet costs 500 rupees)'
+                    : '(* Note: If you want an album, it costs 500 rupees per each sheet.)'}
+                </td>
+              </tr>
 
               {selectedAddOns.instantReels && (
                 <tr style={{ borderBottom: '0.5pt solid #222' }}>

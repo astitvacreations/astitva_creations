@@ -195,6 +195,19 @@ export default function QuotesManager() {
 
     if (!matchedEvent) {
       try {
+        const freshRes = await fetch(`${apiBase}/events`, { credentials: 'include' });
+        const freshData = await freshRes.json();
+        if (freshRes.ok && freshData.success && Array.isArray(freshData.data)) {
+          setEventsList(freshData.data);
+          matchedEvent = findMatchedEventForBooking(booking, freshData.data);
+        }
+      } catch (e) {
+        console.warn('Could not refresh events before linking:', e);
+      }
+    }
+
+    if (!matchedEvent) {
+      try {
         const subEvents = [];
         if (booking.eventConfigs && typeof booking.eventConfigs === 'object') {
           Object.entries(booking.eventConfigs).forEach(([eventName, config]) => {
@@ -224,7 +237,7 @@ export default function QuotesManager() {
           email: booking.email || '',
           phone: booking.phone || '',
           location: booking.location || 'TBD',
-          eventDate: booking.eventDate || new Date(),
+          eventDate: booking.eventDate || null,
           date: booking.eventDate ? new Date(booking.eventDate).toISOString().split('T')[0] : '',
           totalAmount: finalTotal,
           finalTotal: finalTotal,
@@ -1231,7 +1244,7 @@ export default function QuotesManager() {
         customerName: editorData.customerName || 'Valued Client',
         email: editorData.email || 'client@example.com',
         phone: editorData.phone || '+91 00000 00000',
-        eventDate: editorData.eventDate || new Date(),
+        eventDate: editorData.eventDate || null,
         location: editorData.location || 'Client Venue',
         notes: editorData.notes,
         selectedEvents: editorData.selectedEvents,
@@ -1401,7 +1414,7 @@ export default function QuotesManager() {
       customerName: editorData.customerName?.trim() || 'Valued Client',
       email: editorData.email?.trim() || '',
       phone: editorData.phone?.trim() || '',
-      eventDate: editorData.eventDate || new Date().toISOString().split('T')[0],
+      eventDate: editorData.eventDate || null,
       location: editorData.location?.trim() || 'TBD',
       notes: editorData.notes,
       selectedEvents: editorData.selectedEvents,
@@ -1537,7 +1550,7 @@ export default function QuotesManager() {
           customerName: booking.customerName || 'Client',
           email: booking.email || '',
           phone: booking.phone || '',
-          eventDate: booking.eventDate || new Date(),
+          eventDate: booking.eventDate || null,
           location: booking.location || '',
           subEvents,
           deliverables: booking.deliverables || [],
