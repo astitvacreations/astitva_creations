@@ -129,6 +129,7 @@ export default function Settings() {
   const [editingProgressIndex, setEditingProgressIndex] = useState(null);
   const [editProgressInput, setEditProgressInput] = useState('');
   const [replacingSwIndex, setReplacingSwIndex] = useState(null);
+  const [imageAspects, setImageAspects] = useState({});
 
   // Selected Works image helpers (supports up to 30 images)
   const handleAddSelectedWorkImage = () => {
@@ -1181,79 +1182,119 @@ export default function Settings() {
                   No images in Selected Works yet. Use the upload box above or click "+ Add Photo URL" to add images.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {(formData.selectedWorks?.images || []).map((img, idx) => (
                     <div
                       key={idx}
-                      className="bg-[#0b0b0e] border border-[#222] hover:border-[#333] p-4 rounded-md flex flex-col md:flex-row items-start md:items-center gap-4 transition-all"
+                      className="bg-[#0c0c10] border border-[#222] hover:border-[#383842] p-4 rounded-xl flex flex-col md:flex-row items-center gap-4 transition-all shadow-sm"
                     >
                       {/* Order Badge & Reorder Arrows */}
-                      <div className="flex md:flex-col items-center gap-1 shrink-0">
+                      <div className="flex md:flex-col items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMoveSelectedWorkImage(idx, 'up')}
-                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 transition-colors cursor-pointer"
                           title="Move Up in display order"
                         >
                           <ArrowUp className="w-4 h-4" />
                         </button>
-                        <span className="w-7 h-7 rounded-full bg-[var(--color-gold)]/20 text-[var(--color-gold)] font-mono text-xs font-bold flex items-center justify-center border border-[var(--color-gold)]/40">
+                        <span className="w-8 h-8 rounded-full bg-[var(--color-gold)]/15 text-[var(--color-gold)] font-mono text-xs font-bold flex items-center justify-center border border-[var(--color-gold)]/40 shadow-inner">
                           {idx + 1}
                         </span>
                         <button
                           type="button"
                           disabled={idx === (formData.selectedWorks?.images || []).length - 1}
                           onClick={() => handleMoveSelectedWorkImage(idx, 'down')}
-                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 transition-colors cursor-pointer"
                           title="Move Down in display order"
                         >
                           <ArrowDown className="w-4 h-4" />
                         </button>
                       </div>
 
-                      {/* Photo Thumbnail */}
-                      <div className="w-24 h-24 md:w-28 md:h-28 rounded-md overflow-hidden bg-[#16161b] border border-[#2c2c34] shrink-0 relative flex items-center justify-center shadow-md">
-                        {img.url ? (
-                          <img src={img.url} alt={`Work ${idx + 1}`} className="w-full h-full object-cover" />
-                        ) : (
-                          <div className="text-center p-2 text-[#555]">
-                            <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-40" />
-                            <span className="text-[9px] uppercase tracking-wider block font-semibold">No Image</span>
-                          </div>
-                        )}
+                      {/* Photo Thumbnail: Vertical for vertical images, Horizontal for horizontal images */}
+                      <div className="shrink-0 flex flex-col items-center gap-1">
+                        <div
+                          className={`rounded-lg overflow-hidden bg-[#16161b] border border-[#2c2c34] relative flex items-center justify-center shadow-md transition-all duration-300 ${
+                            imageAspects[img.url] === 'vertical'
+                              ? 'w-24 h-36 md:w-28 md:h-40' // Vertical (Portrait)
+                              : 'w-36 h-24 md:w-44 md:h-28' // Horizontal (Landscape)
+                          }`}
+                        >
+                          {img.url ? (
+                            <>
+                              <img
+                                src={img.url}
+                                alt={`Work ${idx + 1}`}
+                                onLoad={(e) => {
+                                  const isV = e.target.naturalHeight > e.target.naturalWidth;
+                                  setImageAspects(prev => ({
+                                    ...prev,
+                                    [img.url]: isV ? 'vertical' : 'horizontal'
+                                  }));
+                                }}
+                                className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                              />
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold uppercase tracking-wider bg-black/85 text-[var(--color-gold)] backdrop-blur-sm border border-white/10 shadow">
+                                {imageAspects[img.url] === 'vertical' ? 'Vertical' : 'Horizontal'}
+                              </span>
+                            </>
+                          ) : (
+                            <div className="text-center p-2 text-[#555]">
+                              <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-40" />
+                              <span className="text-[9px] uppercase tracking-wider block font-semibold">No Image</span>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {/* Direct Image URL Input (Full width, legible, clean!) */}
-                      <div className="flex-1 w-full space-y-1">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[10px] text-[var(--color-gold)] uppercase tracking-wider font-semibold">
-                            Photo #{idx + 1} Cloudinary / Image URL
-                          </label>
+                      {/* Direct Image URL & Details (Spacious, full width with min-w-0 to prevent squishing) */}
+                      <div className="flex-1 min-w-0 w-full space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold uppercase tracking-wider text-white">
+                              Photo #{idx + 1}
+                            </span>
+                            {imageAspects[img.url] && (
+                              <span className={`text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full border ${
+                                imageAspects[img.url] === 'vertical'
+                                  ? 'bg-blue-500/10 text-blue-400 border-blue-500/30'
+                                  : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                              }`}>
+                                {imageAspects[img.url] === 'vertical' ? 'Portrait (Vertical)' : 'Landscape (Horizontal)'}
+                              </span>
+                            )}
+                          </div>
                           {img.url && (
                             <a
                               href={img.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[10px] text-[#888] hover:text-white flex items-center gap-1 transition-colors"
+                              className="text-[11px] text-[var(--color-gold)] hover:underline flex items-center gap-1 font-semibold transition-colors"
                             >
                               View Full <ExternalLink className="w-3 h-3" />
                             </a>
                           )}
                         </div>
-                        <input
-                          type="text"
-                          value={img.url || ''}
-                          onChange={(e) => handleUpdateSelectedWorkImage(idx, 'url', e.target.value)}
-                          placeholder="https://res.cloudinary.com/..."
-                          className={inputClass}
-                        />
+                        <div>
+                          <label className="text-[10px] text-[#888] uppercase tracking-wider block mb-1">
+                            Cloudinary / Direct Image URL
+                          </label>
+                          <input
+                            type="text"
+                            value={img.url || ''}
+                            onChange={(e) => handleUpdateSelectedWorkImage(idx, 'url', e.target.value)}
+                            placeholder="https://res.cloudinary.com/..."
+                            className="w-full bg-[#0a0a0d] border border-[#282830] focus:border-[var(--color-gold)] rounded-lg px-3 py-2 text-white text-xs font-mono outline-none transition-colors"
+                          />
+                        </div>
                       </div>
 
                       {/* Compact Replace & Delete Actions */}
                       <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
                         <label
-                          className="px-3 py-2 bg-[#1a1a20] hover:bg-[#252530] text-white border border-[#333] hover:border-[var(--color-gold)]/40 rounded text-xs font-semibold uppercase tracking-wider cursor-pointer flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="px-3 py-2 bg-[#1b1b22] hover:bg-[#262632] text-white border border-[#333] hover:border-[var(--color-gold)]/50 rounded-lg text-xs font-bold uppercase tracking-wider cursor-pointer flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-sm"
                           title="Upload a new photo to replace this image"
                         >
                           <Upload className="w-3.5 h-3.5 text-[var(--color-gold)]" />
@@ -1272,7 +1313,7 @@ export default function Settings() {
                         <button
                           type="button"
                           onClick={() => handleRemoveSelectedWorkImage(idx)}
-                          className="p-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 rounded border border-rose-900/30 transition-colors"
+                          className="p-2 text-rose-400 hover:text-white hover:bg-rose-900/40 rounded-lg border border-rose-900/30 transition-colors cursor-pointer"
                           title="Delete photo from Selected Works"
                         >
                           <Trash2 className="w-4 h-4" />
