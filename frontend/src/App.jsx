@@ -159,6 +159,7 @@ function App() {
             <Route path="projects/:serviceSlug/:eventSlug" element={<EventGallery />} />
             <Route path="services" element={<Services />} />
             <Route path="services/:serviceSlug" element={<ServiceGallery />} />
+            <Route path="services/:serviceSlug/:tab" element={<ServiceGallery />} />
             <Route path="about" element={<About />} />
             <Route path="contact" element={<Contact />} />
             <Route path="testimonials" element={<Testimonials />} />

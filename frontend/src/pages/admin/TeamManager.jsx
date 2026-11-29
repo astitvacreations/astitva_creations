@@ -115,6 +115,7 @@ export default function TeamManager() {
         upiId: member.upiId || '',
         standardDayRate: member.standardDayRate || '',
         isActive: member.isActive !== undefined ? member.isActive : true,
+        showOnAboutPage: Boolean(member.showOnAboutPage),
         notes: member.notes || ''
       });
     } else {
@@ -129,10 +130,35 @@ export default function TeamManager() {
         upiId: '',
         standardDayRate: '',
         isActive: true,
+        showOnAboutPage: false,
         notes: ''
       });
     }
     setIsMemberModalOpen(true);
+  };
+
+  const handleToggleShowOnAbout = async (memberId, currentStatus) => {
+    const nextStatus = !currentStatus;
+    // Optimistic UI update
+    setCrewMembers(prev => prev.map(m => m._id === memberId ? { ...m, showOnAboutPage: nextStatus } : m));
+    try {
+      const res = await fetch(`${API_URL}/team/crew-members/${memberId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ showOnAboutPage: nextStatus })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        // Rollback on failure
+        setCrewMembers(prev => prev.map(m => m._id === memberId ? { ...m, showOnAboutPage: currentStatus } : m));
+        alert(data.message || 'Failed to update About Us visibility');
+      }
+    } catch (err) {
+      console.error(err);
+      setCrewMembers(prev => prev.map(m => m._id === memberId ? { ...m, showOnAboutPage: currentStatus } : m));
+      alert('Network error updating About Us visibility');
+    }
   };
 
   const handleToggleSkill = (skill) => {
@@ -521,6 +547,24 @@ export default function TeamManager() {
                           <span>{member.phone}</span>
                         </p>
                       )}
+
+                      {/* Website About Us Display Toggle Button */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleShowOnAbout(member._id, member.showOnAboutPage);
+                        }}
+                        className={`w-full mt-2 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-all border shadow-sm ${
+                          member.showOnAboutPage
+                            ? 'bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border-emerald-500/50 hover:border-emerald-400'
+                            : 'bg-[#18181c] hover:bg-[#222228] text-[#888] hover:text-[#bbb] border-[#2e2e34]'
+                        }`}
+                        title={member.showOnAboutPage ? 'Currently visible on About Us page. Click to hide.' : 'Currently hidden from About Us page. Click to show.'}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${member.showOnAboutPage ? 'bg-emerald-400 animate-pulse' : 'bg-gray-500'}`} />
+                        <span>{member.showOnAboutPage ? 'Website About Us: ON' : 'Website About Us: OFF'}</span>
+                      </button>
                     </div>
 
                     </div>
@@ -753,6 +797,23 @@ export default function TeamManager() {
                     type="checkbox"
                     checked={memberForm.isActive}
                     onChange={e => setMemberForm(prev => ({ ...prev, isActive: e.target.checked }))}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+                </label>
+              </div>
+
+              {/* Display on Website (About Us) Toggle */}
+              <div className="flex items-center justify-between pt-2">
+                <div>
+                  <span className="text-xs text-white font-medium block">Display on Website About Us:</span>
+                  <span className="text-[10px] text-[#777]">Only enabled members will be visible in the website About Us section</span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={memberForm.showOnAboutPage}
+                    onChange={e => setMemberForm(prev => ({ ...prev, showOnAboutPage: e.target.checked }))}
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-[#333] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>

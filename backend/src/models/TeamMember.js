@@ -58,6 +58,10 @@ const teamMemberSchema = new mongoose.Schema(
       type: Boolean, 
       default: true 
     },
+    showOnAboutPage: {
+      type: Boolean,
+      default: false
+    },
     notes: { 
       type: String, 
       default: '' 

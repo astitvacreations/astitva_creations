@@ -3326,10 +3326,7 @@ export default function QuotesManager() {
                         type="button"
                         onClick={() => {
                           if (editorStep === 1) {
-                            if (!editorData.customerName || !editorData.email || !editorData.phone || !editorData.eventDate || !editorData.location) {
-                              addToast('Please fill out all required client details', 'error');
-                              return;
-                            }
+                            // All coordinates in Step 1 are optional per administrative preference
                           } else if (editorStep === 2) {
                             if (editorData.selectedEvents.length === 0) {
                               addToast('Please select at least one sub-event to cover', 'error');

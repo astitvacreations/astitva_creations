@@ -9,7 +9,6 @@ import { useServiceStore } from '../store/serviceStore';
 import { useSettingStore } from '../store/settingStore';
 import { getOptimizedUrl } from '../utils/cloudinary';
 import HeroSlideshow from '../components/HeroSlideshow';
-import QuotePopup from '../components/QuotePopup';
 
 const FALLBACK_SLIDES = [
   {
@@ -125,9 +124,6 @@ export default function Home() {
         <title>Astitva Creations | Luxury Cinematic Photography</title>
         <meta name="description" content="Premium cinematic photography and videography for weddings and events." />
       </Helmet>
-
-      {/* Quote Popup — triggered after passing "Who We Are" */}
-      <QuotePopup triggerRef={whoWeAreRef} />
 
       {/* ─── Hero Section ─── */}
       <section className="relative h-screen flex items-center justify-center overflow-hidden">

@@ -17,7 +17,7 @@ export default function About() {
         const res = await fetch(`${apiBase}/team/public`);
         const data = await res.json();
         if (res.ok && data.success && Array.isArray(data.data)) {
-          setTeamMembers(data.data);
+          setTeamMembers(data.data.filter(m => m.showOnAboutPage === true));
         }
       } catch (err) {
         console.warn('Failed to load team members:', err);

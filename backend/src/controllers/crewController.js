@@ -750,8 +750,8 @@ export const createCrewMember = async (req, res) => {
  */
 export const listPublicCrewMembers = async (req, res) => {
   try {
-    const members = await TeamMember.find({ isActive: true })
-      .select('name role primarySkills avatar')
+    const members = await TeamMember.find({ isActive: true, showOnAboutPage: true })
+      .select('name role primarySkills avatar showOnAboutPage')
       .sort({ createdAt: 1 });
     res.status(200).json({ success: true, data: members });
   } catch (error) {

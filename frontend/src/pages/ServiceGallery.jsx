@@ -1,25 +1,41 @@
 import { useState, useEffect, useRef } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
-import { X, ChevronLeft, ChevronRight, ArrowLeft, Image as ImageIcon, Video } from 'lucide-react';
+import { X, ChevronLeft, ChevronRight, ArrowLeft, Image as ImageIcon, Video, Play } from 'lucide-react';
 import { useServiceStore } from '../store/serviceStore';
 import { getOptimizedUrl } from '../utils/cloudinary';
 import { getYouTubeId } from '../utils/youtube';
 
 export default function ServiceGallery() {
-  const { serviceSlug } = useParams();
+  const { serviceSlug, tab } = useParams();
+  const navigate = useNavigate();
   const { services } = useServiceStore();
 
   const service = services.find((s) => s.slug === serviceSlug);
   const displayImages = service?.images ? [...service.images] : [];
 
-  const [activeTab, setActiveTab] = useState('images'); // 'images' | 'videos'
+  const [activeTab, setActiveTab] = useState(tab === 'videos' ? 'videos' : 'images'); // 'images' | 'videos'
+  const [playingVideos, setPlayingVideos] = useState({});
   const [selectedImage, setSelectedImage] = useState(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [parallaxY, setParallaxY] = useState(0);
   const [currentHeroIdx, setCurrentHeroIdx] = useState(0);
   const heroRef = useRef(null);
+
+  // Synchronize tab state when URL parameter changes
+  useEffect(() => {
+    if (tab === 'videos') {
+      setActiveTab('videos');
+    } else {
+      setActiveTab('images');
+    }
+  }, [tab]);
+
+  const handleTabChange = (newTab) => {
+    setActiveTab(newTab);
+    navigate(`/services/${serviceSlug}/${newTab}`, { replace: false });
+  };
 
   // Responsive masonry columns state
   const [masonryCols, setMasonryCols] = useState(3);
@@ -235,7 +251,7 @@ export default function ServiceGallery() {
       <div className="sticky top-[80px] lg:top-[96px] z-40 bg-[#0B0B0B] border-b border-[#1a1a1a]">
         <div className="max-w-6xl mx-auto px-4 lg:px-8 flex gap-0 justify-center md:justify-start">
           <button
-            onClick={() => setActiveTab('images')}
+            onClick={() => handleTabChange('images')}
             className={`flex items-center gap-2 px-8 py-4 uppercase tracking-widest text-xs font-semibold transition-all border-b-2 ${
               activeTab === 'images'
                 ? 'text-[var(--color-gold)] border-[var(--color-gold)]'
@@ -246,7 +262,7 @@ export default function ServiceGallery() {
             <span className="text-[#555] font-normal">({(service.images || []).length})</span>
           </button>
           <button
-            onClick={() => setActiveTab('videos')}
+            onClick={() => handleTabChange('videos')}
             className={`flex items-center gap-2 px-8 py-4 uppercase tracking-widest text-xs font-semibold transition-all border-b-2 ${
               activeTab === 'videos'
                 ? 'text-[var(--color-gold)] border-[var(--color-gold)]'
@@ -317,36 +333,79 @@ export default function ServiceGallery() {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                    {videos.map((videoUrl, index) => {
                      const yId = getYouTubeId(videoUrl);
+                     const isPlaying = Boolean(playingVideos[index]);
+
                      return (
                        <motion.div
                          key={index}
                          initial={{ opacity: 0, y: 20 }}
                          animate={{ opacity: 1, y: 0 }}
                          transition={{ delay: index * 0.08 }}
-                         className="bg-[#111] border border-[#1a1a1a] overflow-hidden group shadow-lg"
+                         className="bg-[#111] border border-[#1a1a1a] rounded-xl overflow-hidden group shadow-xl hover:border-[var(--color-gold)]/40 transition-all duration-300"
                        >
-                         <div className="aspect-video bg-black">
-                           {yId ? (
-                             <iframe
-                               src={`https://www.youtube.com/embed/${yId}`}
-                               title={`Video ${index + 1}`}
-                               className="w-full h-full border-0"
-                               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                               allowFullScreen
-                             />
+                         <div className="aspect-video bg-black relative overflow-hidden">
+                           {isPlaying ? (
+                             yId ? (
+                               <iframe
+                                 src={`https://www.youtube.com/embed/${yId}?autoplay=1&rel=0`}
+                                 title={`Video ${index + 1}`}
+                                 className="w-full h-full border-0"
+                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                 allowFullScreen
+                               />
+                             ) : (
+                               <video
+                                 src={videoUrl}
+                                 autoPlay
+                                 controls
+                                 className="w-full h-full object-cover"
+                                 controlsList="nodownload"
+                               >
+                                 Your browser does not support the video tag.
+                               </video>
+                             )
                            ) : (
-                             <video
-                               src={videoUrl}
-                               controls
-                               preload="metadata"
-                               className="w-full h-full object-cover"
-                               controlsList="nodownload"
+                             <div
+                               className="relative w-full h-full cursor-pointer group/thumb"
+                               onClick={() => setPlayingVideos(prev => ({ ...prev, [index]: true }))}
+                               title="Click to play video"
                              >
-                               Your browser does not support the video tag.
-                             </video>
+                               {yId ? (
+                                 <img
+                                   src={`https://img.youtube.com/vi/${yId}/hqdefault.jpg`}
+                                   alt={`${service.title} Film ${index + 1}`}
+                                   className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-700 pointer-events-none"
+                                   loading={index < 4 ? 'eager' : 'lazy'}
+                                   decoding="async"
+                                 />
+                               ) : (
+                                 <div className="w-full h-full bg-[#16161b] flex items-center justify-center">
+                                   <Video className="w-12 h-12 text-[#444]" />
+                                 </div>
+                               )}
+
+                               {/* Vignette Overlay */}
+                               <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/40 group-hover/thumb:from-black/70 transition-colors pointer-events-none" />
+
+                               {/* Centered Luxury Play Button */}
+                               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                 <div className="w-16 h-16 rounded-full bg-black/70 group-hover/thumb:bg-[var(--color-gold)] border border-[var(--color-gold)]/70 text-[var(--color-gold)] group-hover/thumb:text-black group-hover/thumb:scale-110 flex items-center justify-center shadow-2xl backdrop-blur-md transition-all duration-300">
+                                   <Play className="w-6 h-6 fill-current ml-1" />
+                                 </div>
+                               </div>
+
+                               {/* Bottom Video Badge & Info */}
+                               <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-xs pointer-events-none">
+                                 <span className="text-white/90 font-heading tracking-wider uppercase text-[11px] drop-shadow-md">
+                                   Cinematic Highlight #{index + 1}
+                                 </span>
+                                 <span className="px-2 py-0.5 rounded bg-black/80 border border-[var(--color-gold)]/40 text-[10px] font-mono text-[var(--color-gold)] font-bold shadow">
+                                   WATCH FILM
+                                 </span>
+                               </div>
+                             </div>
                            )}
                          </div>
-                         
                        </motion.div>
                      );
                    })}
