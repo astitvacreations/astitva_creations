@@ -127,6 +127,7 @@ export default function BusinessEventsTab({ filter, hideSummary }) {
   if (!data) return <div className="text-[#A1A1A1]">No data available.</div>;
 
   const { events = [], expenses = [], summary = {} } = data || {};
+  const visibleEvents = (events || []).filter(e => !e.quoteId || ['CONFIRMED', 'COMPLETED'].includes(e.status));
 
   const formatCurrency = (amount) => {
     if (typeof amount !== 'number' || isNaN(amount)) return '₹0';
@@ -272,12 +273,12 @@ export default function BusinessEventsTab({ filter, hideSummary }) {
       {/* Events List Container */}
       <div className="bg-[#050505] rounded-xl border border-[#222] p-6 min-h-[500px]">
         <div className="flex flex-wrap gap-6">
-        {(!events || events.length === 0) && (
+        {(!visibleEvents || visibleEvents.length === 0) && (
           <div className="col-span-full py-12 text-center text-[#A1A1A1] bg-[#111] rounded-xl border border-[#222]">
             No events found for this period.
           </div>
         )}
-        {events && events.map(event => (
+        {visibleEvents && visibleEvents.map(event => (
             <EventCard 
               key={event._id}
               event={event}

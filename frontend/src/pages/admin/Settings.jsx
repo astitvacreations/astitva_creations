@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
-import { Save, Trash2, Plus, X, Move, Loader2, Edit2, ArrowUp, ArrowDown, ImageIcon } from 'lucide-react';
+import { Save, Trash2, Plus, X, Move, Loader2, Edit2, ArrowUp, ArrowDown, ImageIcon, Upload, ExternalLink } from 'lucide-react';
 import { useToastStore } from '../../store/toastStore';
 import { useSettingStore } from '../../store/settingStore';
 import ImageUpload from '../../components/admin/ImageUpload';
@@ -128,15 +128,20 @@ export default function Settings() {
   const [newProgressOptionInput, setNewProgressOptionInput] = useState('');
   const [editingProgressIndex, setEditingProgressIndex] = useState(null);
   const [editProgressInput, setEditProgressInput] = useState('');
+  const [replacingSwIndex, setReplacingSwIndex] = useState(null);
 
-  // Selected Works image helpers
+  // Selected Works image helpers (supports up to 30 images)
   const handleAddSelectedWorkImage = () => {
     setFormData(prev => {
       const sw = prev.selectedWorks || {};
       const currentImgs = sw.images || [];
+      if (currentImgs.length >= 30) {
+        addToast('Maximum limit of 30 images reached for Selected Works', 'warning');
+        return prev;
+      }
       const newImg = {
         url: '',
-        caption: `Selected Work #${currentImgs.length + 1}`,
+        caption: '',
         order: currentImgs.length + 1
       };
       return {
@@ -147,6 +152,64 @@ export default function Settings() {
         }
       };
     });
+  };
+
+  const handleBulkAddSelectedWorks = (urls) => {
+    if (!urls || urls.length === 0) return;
+    setFormData(prev => {
+      const sw = prev.selectedWorks || {};
+      const currentImgs = sw.images || [];
+      const availableSlots = 30 - currentImgs.length;
+      if (availableSlots <= 0) {
+        addToast('Maximum limit of 30 images reached for Selected Works', 'warning');
+        return prev;
+      }
+      const toAdd = urls.slice(0, availableSlots).map((u, i) => ({
+        url: typeof u === 'string' ? u : (u?.url || ''),
+        caption: '',
+        order: currentImgs.length + i + 1
+      })).filter(x => Boolean(x.url));
+
+      if (urls.length > availableSlots) {
+        addToast(`Added ${toAdd.length} photos. Maximum of 30 photos reached.`, 'warning');
+      } else {
+        addToast(`Added ${toAdd.length} photo(s) to Selected Works`, 'success');
+      }
+
+      return {
+        ...prev,
+        selectedWorks: {
+          ...sw,
+          images: [...currentImgs, ...toAdd]
+        }
+      };
+    });
+  };
+
+  const handleReplaceSelectedWorkPhoto = async (index, file) => {
+    if (!file) return;
+    setReplacingSwIndex(index);
+    try {
+      const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+      const uploadData = new FormData();
+      uploadData.append('image', file);
+      const res = await fetch(`${apiBase}/upload`, {
+        method: 'POST',
+        body: uploadData
+      });
+      const data = await res.json();
+      if (res.ok && data.url) {
+        handleUpdateSelectedWorkImage(index, 'url', data.url);
+        addToast('Photo replaced successfully!', 'success');
+      } else {
+        throw new Error(data.message || 'Upload failed');
+      }
+    } catch (err) {
+      console.error('Failed to replace photo:', err);
+      addToast(err.message || 'Failed to replace photo', 'error');
+    } finally {
+      setReplacingSwIndex(null);
+    }
   };
 
   const handleRemoveSelectedWorkImage = (index) => {
@@ -1003,17 +1066,23 @@ export default function Settings() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }} className="bg-[#111] border border-[#222]">
           <div className="p-6 border-b border-[#222] flex items-center justify-between flex-wrap gap-4">
             <div>
-              <h3 className="font-heading text-xl text-white mb-1">Home "Selected Works" Showcase Gallery</h3>
+              <div className="flex items-center gap-3">
+                <h3 className="font-heading text-xl text-white mb-1">Home "Selected Works" Showcase Gallery</h3>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[var(--color-gold)]/10 text-[var(--color-gold)] border border-[var(--color-gold)]/30">
+                  {(formData.selectedWorks?.images || []).length} / 30 Photos
+                </span>
+              </div>
               <p className="text-[#A1A1A1] text-xs uppercase tracking-widest">
-                Displayed on the homepage between "Why Astitva Creations" and "What We Do". Reorder and edit photos easily.
+                Displayed on the homepage between "Why Astitva Creations" and "What We Do". Supports up to 30 horizontal and vertical photos.
               </p>
             </div>
             <button
               type="button"
+              disabled={(formData.selectedWorks?.images || []).length >= 30}
               onClick={handleAddSelectedWorkImage}
-              className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c49f33] text-black font-bold text-xs uppercase tracking-wider rounded-sm flex items-center gap-2 transition-colors shadow-md"
+              className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c49f33] disabled:opacity-40 disabled:cursor-not-allowed text-black font-bold text-xs uppercase tracking-wider rounded-sm flex items-center gap-2 transition-colors shadow-md"
             >
-              <Plus className="w-4 h-4" /> Add Photo
+              <Plus className="w-4 h-4" /> Add Photo URL
             </button>
           </div>
 
@@ -1075,22 +1144,48 @@ export default function Settings() {
               />
             </div>
 
+            {/* Quick Bulk Upload Dropzone */}
+            {(formData.selectedWorks?.images || []).length < 30 && (
+              <div className="p-4 bg-[#0a0a0e] border border-[#222] rounded-md space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-[var(--color-gold)] flex items-center gap-2">
+                    <Upload className="w-4 h-4" /> Bulk Upload Photos (Up to {30 - (formData.selectedWorks?.images || []).length} more)
+                  </label>
+                  <span className="text-[10px] text-[#777]">Supports JPG, PNG, WEBP — automatically optimized</span>
+                </div>
+                <ImageUpload
+                  label="Drag and drop or click to add photos to Selected Works"
+                  multiple={true}
+                  onUpload={(uploaded) => {
+                    const list = Array.isArray(uploaded) ? uploaded : [uploaded];
+                    const urls = list.map(item => (typeof item === 'string' ? item : item?.url)).filter(Boolean);
+                    handleBulkAddSelectedWorks(urls);
+                  }}
+                />
+              </div>
+            )}
+
             {/* Photos List with Reordering */}
             <div className="space-y-3 pt-2">
-              <label className={labelClass}>
-                Gallery Photos & Display Order ({(formData.selectedWorks?.images || []).length} photos)
-              </label>
+              <div className="flex items-center justify-between">
+                <label className={labelClass}>
+                  Gallery Photos & Display Order ({(formData.selectedWorks?.images || []).length} / 30 photos)
+                </label>
+                <span className="text-[11px] text-[#888]">
+                  Horizontal & vertical photos will arrange dynamically on the home page.
+                </span>
+              </div>
 
               {(formData.selectedWorks?.images || []).length === 0 ? (
                 <div className="p-8 text-center border border-dashed border-[#333] rounded-sm text-[#777] text-xs">
-                  No images in Selected Works yet. Click "+ Add Photo" to add images.
+                  No images in Selected Works yet. Use the upload box above or click "+ Add Photo URL" to add images.
                 </div>
               ) : (
                 <div className="space-y-3">
                   {(formData.selectedWorks?.images || []).map((img, idx) => (
                     <div
                       key={idx}
-                      className="bg-[#0b0b0e] border border-[#222] hover:border-[#333] p-3.5 rounded-sm flex flex-col md:flex-row items-center gap-4 transition-all"
+                      className="bg-[#0b0b0e] border border-[#222] hover:border-[#333] p-4 rounded-md flex flex-col md:flex-row items-start md:items-center gap-4 transition-all"
                     >
                       {/* Order Badge & Reorder Arrows */}
                       <div className="flex md:flex-col items-center gap-1 shrink-0">
@@ -1098,71 +1193,82 @@ export default function Settings() {
                           type="button"
                           disabled={idx === 0}
                           onClick={() => handleMoveSelectedWorkImage(idx, 'up')}
-                          className="p-1 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
                           title="Move Up in display order"
                         >
-                          <ArrowUp className="w-3.5 h-3.5" />
+                          <ArrowUp className="w-4 h-4" />
                         </button>
-                        <span className="w-6 h-6 rounded-full bg-[var(--color-gold)]/20 text-[var(--color-gold)] font-mono text-[11px] font-bold flex items-center justify-center border border-[var(--color-gold)]/40">
+                        <span className="w-7 h-7 rounded-full bg-[var(--color-gold)]/20 text-[var(--color-gold)] font-mono text-xs font-bold flex items-center justify-center border border-[var(--color-gold)]/40">
                           {idx + 1}
                         </span>
                         <button
                           type="button"
                           disabled={idx === (formData.selectedWorks?.images || []).length - 1}
                           onClick={() => handleMoveSelectedWorkImage(idx, 'down')}
-                          className="p-1 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          className="p-1.5 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
                           title="Move Down in display order"
                         >
-                          <ArrowDown className="w-3.5 h-3.5" />
+                          <ArrowDown className="w-4 h-4" />
                         </button>
                       </div>
 
                       {/* Photo Thumbnail */}
-                      <div className="w-24 h-24 rounded-sm overflow-hidden bg-[#16161b] border border-[#2c2c34] shrink-0 relative flex items-center justify-center">
+                      <div className="w-24 h-24 md:w-28 md:h-28 rounded-md overflow-hidden bg-[#16161b] border border-[#2c2c34] shrink-0 relative flex items-center justify-center shadow-md">
                         {img.url ? (
-                          <img src={img.url} alt={img.caption || `Work ${idx + 1}`} className="w-full h-full object-cover" />
+                          <img src={img.url} alt={`Work ${idx + 1}`} className="w-full h-full object-cover" />
                         ) : (
                           <div className="text-center p-2 text-[#555]">
                             <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-40" />
-                            <span className="text-[9px] uppercase tracking-wider block">No Image</span>
+                            <span className="text-[9px] uppercase tracking-wider block font-semibold">No Image</span>
                           </div>
                         )}
                       </div>
 
-                      {/* Inputs: URL & Caption */}
-                      <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="text-[10px] text-[#888] uppercase tracking-wider block mb-1">Image URL</label>
-                          <input
-                            type="text"
-                            value={img.url || ''}
-                            onChange={(e) => handleUpdateSelectedWorkImage(idx, 'url', e.target.value)}
-                            placeholder="https://res.cloudinary.com/..."
-                            className={inputClass}
-                          />
+                      {/* Direct Image URL Input (Full width, legible, clean!) */}
+                      <div className="flex-1 w-full space-y-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[10px] text-[var(--color-gold)] uppercase tracking-wider font-semibold">
+                            Photo #{idx + 1} Cloudinary / Image URL
+                          </label>
+                          {img.url && (
+                            <a
+                              href={img.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-[#888] hover:text-white flex items-center gap-1 transition-colors"
+                            >
+                              View Full <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
                         </div>
-                        <div>
-                          <label className="text-[10px] text-[#888] uppercase tracking-wider block mb-1">Caption / Subtitle</label>
-                          <input
-                            type="text"
-                            value={img.caption || ''}
-                            onChange={(e) => handleUpdateSelectedWorkImage(idx, 'caption', e.target.value)}
-                            placeholder="e.g. Traditional Wedding Ceremony"
-                            className={inputClass}
-                          />
-                        </div>
+                        <input
+                          type="text"
+                          value={img.url || ''}
+                          onChange={(e) => handleUpdateSelectedWorkImage(idx, 'url', e.target.value)}
+                          placeholder="https://res.cloudinary.com/..."
+                          className={inputClass}
+                        />
                       </div>
 
-                      {/* Upload & Delete Actions */}
-                      <div className="flex items-center gap-2 shrink-0">
-                        <ImageUpload
-                          label="Upload"
-                          multiple={false}
-                          onUpload={(data) => {
-                            const url = typeof data === 'string' ? data : data?.url;
-                            if (url) handleUpdateSelectedWorkImage(idx, 'url', url);
-                          }}
-                        />
+                      {/* Compact Replace & Delete Actions */}
+                      <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                        <label
+                          className="px-3 py-2 bg-[#1a1a20] hover:bg-[#252530] text-white border border-[#333] hover:border-[var(--color-gold)]/40 rounded text-xs font-semibold uppercase tracking-wider cursor-pointer flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          title="Upload a new photo to replace this image"
+                        >
+                          <Upload className="w-3.5 h-3.5 text-[var(--color-gold)]" />
+                          <span>{replacingSwIndex === idx ? 'Uploading...' : 'Replace'}</span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={replacingSwIndex !== null}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) handleReplaceSelectedWorkPhoto(idx, file);
+                            }}
+                          />
+                        </label>
                         <button
                           type="button"
                           onClick={() => handleRemoveSelectedWorkImage(idx)}

@@ -301,6 +301,20 @@ export const createNewVersion = async (event, versionPayload = {}) => {
   });
 
   await event.save();
+
+  // If this event is linked to a quote, synchronize agreement version to QuoteRequest
+  if (event.quoteId) {
+    try {
+      const { QuoteRequest } = await import('../models/QuoteRequest.js');
+      await QuoteRequest.findByIdAndUpdate(event.quoteId, {
+        agreementVersionNumber: event.agreementVersionNumber,
+        activeVersionNumber: nextVerNum
+      });
+    } catch (err) {
+      console.warn('Could not sync agreement state to QuoteRequest:', err);
+    }
+  }
+
   return snapshot;
 };
 
@@ -412,5 +426,18 @@ export const setAgreement = async (event, vNum, unset = false) => {
   }
 
   await event.save();
+
+  // If this event is linked to a quote, synchronize agreement version to QuoteRequest
+  if (event.quoteId) {
+    try {
+      const { QuoteRequest } = await import('../models/QuoteRequest.js');
+      await QuoteRequest.findByIdAndUpdate(event.quoteId, {
+        agreementVersionNumber: event.agreementVersionNumber
+      });
+    } catch (err) {
+      console.warn('Could not sync agreement state to QuoteRequest:', err);
+    }
+  }
+
   return event;
 };

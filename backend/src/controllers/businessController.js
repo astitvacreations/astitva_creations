@@ -43,8 +43,18 @@ export const getBusinessOverview = async (req, res) => {
     const searchCondition = buildSearchQuery(req);
     const query = { ...dateQuery, ...searchCondition };
 
-    // Business is 100% Events-driven (no separate shoots or rentals)
-    const events = await Event.find(query);
+    // Business calculations are based purely on events, excluding unconfirmed quote inquiries
+    const eventFilter = {
+      ...query,
+      status: { $nin: ['CANCELLED', 'LOST'] },
+      $or: [
+        { quoteId: { $exists: false } },
+        { quoteId: null },
+        { quoteId: { $exists: true, $ne: null }, status: { $in: ['CONFIRMED', 'COMPLETED'] } }
+      ]
+    };
+
+    const events = await Event.find(eventFilter);
     const amountReceived = events.reduce((acc, curr) => acc + (Number(curr.paidAmount) || 0), 0);
     const pendingAmount = events.reduce((acc, curr) => acc + Math.max(0, (Number(curr.finalTotal) || 0) - (Number(curr.paidAmount) || 0)), 0);
     // 1) Total Business: Received + Pending
@@ -210,7 +220,18 @@ export const getBusinessEvents = async (req, res) => {
     const searchCondition = buildSearchQuery(req);
     const query = { ...dateQuery, ...searchCondition };
 
-    const events = await Event.find(query).sort({ eventDate: -1 });
+    // Only confirmed quote events and direct events are displayed in Events
+    const eventFilter = {
+      ...query,
+      status: { $nin: ['CANCELLED', 'LOST'] },
+      $or: [
+        { quoteId: { $exists: false } },
+        { quoteId: null },
+        { quoteId: { $exists: true, $ne: null }, status: { $in: ['CONFIRMED', 'COMPLETED'] } }
+      ]
+    };
+
+    const events = await Event.find(eventFilter).sort({ eventDate: -1 });
 
     // Self-healing: auto-seed Quotation 1 on any legacy unversioned events
     for (const evt of events) {
@@ -219,8 +240,9 @@ export const getBusinessEvents = async (req, res) => {
       }
     }
     
-    const totalBusiness = events.reduce((acc, curr) => acc + (curr.finalTotal || 0), 0);
-    const pendingAmount = events.reduce((acc, curr) => acc + (curr.finalTotal - (curr.paidAmount || 0)), 0);
+    const amountReceived = events.reduce((acc, curr) => acc + (Number(curr.paidAmount) || 0), 0);
+    const pendingAmount = events.reduce((acc, curr) => acc + Math.max(0, (Number(curr.finalTotal) || 0) - (Number(curr.paidAmount) || 0)), 0);
+    const totalBusiness = amountReceived + pendingAmount;
 
     const eventIds = events.map(e => e._id);
     const expenses = await Expense.find({ referenceId: { $in: eventIds }, onModel: 'Event' });
@@ -233,8 +255,10 @@ export const getBusinessEvents = async (req, res) => {
         expenses,
         summary: {
           totalBusiness,
+          amountReceived,
           pendingAmount,
           totalExpenses,
+          grossAmount: totalBusiness - totalExpenses,
           netProfit: totalBusiness - totalExpenses
         }
       }

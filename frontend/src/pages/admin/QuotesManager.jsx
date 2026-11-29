@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
-import { Search, Eye, Filter, Trash2, Download, X, Calendar, MapPin, Phone, Mail, User, Clock, ShieldAlert, Award, Percent, Edit2, Plus, ChevronRight, ChevronLeft, Send, FileText } from 'lucide-react';
+import { Search, Eye, Filter, Trash2, Download, X, Calendar, MapPin, Phone, Mail, User, Clock, ShieldAlert, Award, Percent, Edit2, Plus, ChevronRight, ChevronLeft, Send, FileText, AlertCircle } from 'lucide-react';
 import { useBookingStore } from '../../store/bookingStore';
 import { useToastStore } from '../../store/toastStore';
 import { usePricingStore } from '../../store/pricingStore';
@@ -50,6 +50,7 @@ export default function QuotesManager() {
   const [discountValue, setDiscountValue] = useState(''); // Discount input value
   const [eventsList, setEventsList] = useState([]);
   const [activeQuotationModal, setActiveQuotationModal] = useState({ open: false, event: null });
+  const [agreementNoticeModal, setAgreementNoticeModal] = useState({ open: false, booking: null });
   const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
 
   // Editor Modal States
@@ -142,10 +143,9 @@ export default function QuotesManager() {
     fetchEventsList();
   }, []);
 
-  const handleOpenQuotationsForBooking = async (booking) => {
-    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-    // Helper functions for clean matching without collisions
+  // Helper function to match quote with its linked event cleanly without collisions
+  const findMatchedEventForBooking = (booking, list = eventsList) => {
+    if (!booking || !Array.isArray(list)) return null;
     const normPhone = (p) => (p || '').replace(/\D/g, '').slice(-10);
     const bPhone = normPhone(booking.phone);
 
@@ -159,8 +159,7 @@ export default function QuotesManager() {
     const normName = (n) => (n || '').trim().toLowerCase();
     const bName = normName(booking.customerName);
 
-    // Find linked event with strict customer matching (prevent collisions from placeholder emails like unknown@mail.com)
-    let matchedEvent = eventsList.find(e => {
+    return list.find(e => {
       // 1. Direct explicit ID link
       if (booking.eventId && String(e._id) === String(booking.eventId)) return true;
       if (e.quoteId && String(e.quoteId) === String(booking._id)) return true;
@@ -185,7 +184,14 @@ export default function QuotesManager() {
       }
 
       return false;
-    });
+    }) || null;
+  };
+
+  const handleOpenQuotationsForBooking = async (booking) => {
+    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+    // Find linked event with strict customer matching (prevent collisions from placeholder emails like unknown@mail.com)
+    let matchedEvent = findMatchedEventForBooking(booking, eventsList);
 
     if (!matchedEvent) {
       try {
@@ -1456,6 +1462,44 @@ export default function QuotesManager() {
   };
 
   const handleStatusChange = async (booking, newStatus) => {
+    const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+
+    if (newStatus === 'CONFIRMED') {
+      let matchedEvt = findMatchedEventForBooking(booking, eventsList);
+      let hasAgreement = Boolean(
+        (booking.agreementVersionNumber && booking.agreementVersionNumber > 0) ||
+        (Array.isArray(booking.versions) && booking.versions.some(v => v.isAgreement)) ||
+        (matchedEvt && (
+          (matchedEvt.agreementVersionNumber && matchedEvt.agreementVersionNumber > 0) ||
+          (Array.isArray(matchedEvt.versions) && matchedEvt.versions.some(v => v.isAgreement))
+        ))
+      );
+
+      // If not confirmed via local cache, refresh events list to be 100% sure we don't falsely block
+      if (!hasAgreement) {
+        try {
+          const res = await fetch(`${apiBase}/events`, { credentials: 'include' });
+          const data = await res.json();
+          if (res.ok && data.success && Array.isArray(data.data)) {
+            setEventsList(data.data);
+            matchedEvt = findMatchedEventForBooking(booking, data.data);
+            if (matchedEvt) {
+              if (matchedEvt.agreementVersionNumber && matchedEvt.agreementVersionNumber > 0) hasAgreement = true;
+              if (Array.isArray(matchedEvt.versions) && matchedEvt.versions.some(v => v.isAgreement)) hasAgreement = true;
+            }
+          }
+        } catch (e) {
+          console.warn('Agreement check refresh error:', e);
+        }
+      }
+
+      // If still no agreement, DO NOT change status and show the popup: "make the final agreement to confirm"
+      if (!hasAgreement) {
+        setAgreementNoticeModal({ open: true, booking });
+        return;
+      }
+    }
+
     try {
       await updateBookingStatus(booking._id, newStatus);
       addToast(`Status updated to ${newStatus}`, 'success');
@@ -1464,8 +1508,6 @@ export default function QuotesManager() {
       }
       
       if (newStatus === 'CONFIRMED') {
-        const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-        
         const subEvents = [];
         if (booking.eventConfigs && typeof booking.eventConfigs === 'object') {
           Object.entries(booking.eventConfigs).forEach(([eventName, config]) => {
@@ -1516,10 +1558,28 @@ export default function QuotesManager() {
         });
         if (res.ok) {
           addToast(`Event synchronized to Events tab for ${booking.customerName || 'Client'}`, 'success');
+          await fetchEventsList();
+        }
+      } else {
+        // If status changed away from CONFIRMED (e.g. to PENDING, CANCELLED, LOST), also sync to matched event
+        const matchedEvt = findMatchedEventForBooking(booking, eventsList);
+        if (matchedEvt && matchedEvt._id) {
+          try {
+            await fetch(`${apiBase}/events/${matchedEvt._id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ status: newStatus })
+            });
+            await fetchEventsList();
+          } catch (err) {
+            console.warn('Could not sync status to linked event:', err);
+          }
         }
       }
+      await fetchBookings();
     } catch (error) {
-      addToast('Failed to update status', 'error');
+      addToast(error.message || 'Failed to update status', 'error');
     }
   };
 
@@ -3431,13 +3491,72 @@ export default function QuotesManager() {
         {activeQuotationModal.open && activeQuotationModal.event && (
           <EventQuotationsModal
             isOpen={activeQuotationModal.open}
-            onClose={() => setActiveQuotationModal({ open: false, event: null })}
+            onClose={async () => {
+              setActiveQuotationModal({ open: false, event: null });
+              await fetchBookings();
+              await fetchEventsList();
+            }}
             event={activeQuotationModal.event}
             onRefresh={async () => {
               await fetchBookings();
               await fetchEventsList();
             }}
           />
+        )}
+
+        {/* Agreement Required Modal: "make the final agreement to confirm" */}
+        {agreementNoticeModal.open && agreementNoticeModal.booking && (
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-fadeIn">
+            <div className="bg-[#111] border border-[var(--color-gold)]/50 rounded-2xl max-w-md w-full p-6 shadow-2xl relative">
+              <button
+                type="button"
+                onClick={() => setAgreementNoticeModal({ open: false, booking: null })}
+                className="absolute top-4 right-4 text-[#888] hover:text-white transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-start gap-4 mb-4">
+                <div className="w-11 h-11 rounded-full bg-[var(--color-gold)]/15 border border-[var(--color-gold)]/40 flex items-center justify-center text-[var(--color-gold)] flex-shrink-0 mt-0.5">
+                  <AlertCircle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white font-heading tracking-wide">
+                    Make the final agreement to confirm
+                  </h3>
+                  <p className="text-xs text-[#888] mt-0.5">
+                    Client: <span className="text-[var(--color-gold)] font-semibold">{agreementNoticeModal.booking.customerName || 'Valued Client'}</span>
+                  </p>
+                </div>
+              </div>
+
+              <p className="text-xs text-[#bbb] leading-relaxed mb-6 bg-[#0a0a0a] p-4 rounded-xl border border-[#222]">
+                This quote cannot be marked as <span className="text-green-400 font-bold">CONFIRMED</span> because no final agreement has been set. Please open quotation versions and set a final agreement to confirm this booking and display it in Events.
+              </p>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAgreementNoticeModal({ open: false, booking: null })}
+                  className="px-4 py-2 text-xs font-semibold text-[#888] hover:text-white rounded-lg transition-colors uppercase tracking-wider"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = agreementNoticeModal.booking;
+                    setAgreementNoticeModal({ open: false, booking: null });
+                    handleOpenQuotationsForBooking(b);
+                  }}
+                  className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c49b2c] text-black text-xs font-bold rounded-lg transition-colors uppercase tracking-wider shadow-md flex items-center gap-1.5"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Open Quotations & Set Agreement</span>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </>

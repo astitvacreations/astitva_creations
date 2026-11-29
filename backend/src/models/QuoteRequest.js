@@ -49,7 +49,11 @@ const quoteRequestSchema = new mongoose.Schema(
       type: String,
       enum: ['PENDING', 'CONTACTED', 'CONFIRMED', 'CANCELLED', 'LOST'],
       default: 'PENDING'
-    }
+    },
+    eventId: { type: mongoose.Schema.Types.ObjectId, ref: 'Event' },
+    activeVersionNumber: { type: Number, default: 1 },
+    agreementVersionNumber: { type: Number, default: null },
+    versions: [{ type: mongoose.Schema.Types.Mixed }]
   },
   { timestamps: true }
 );

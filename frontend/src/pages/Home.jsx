@@ -88,6 +88,7 @@ export default function Home() {
   const [currentTestimonial, setCurrentTestimonial] = useState(0);
   const [activeSlide, setActiveSlide] = useState(0);
   const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
+  const [selectedWorkLightboxIndex, setSelectedWorkLightboxIndex] = useState(null);
 
   // Ref for "Who We Are" section — used to trigger the quote popup
   const whoWeAreRef = useRef(null);
@@ -353,7 +354,8 @@ export default function Home() {
 
         const sortedImages = rawImages
           .filter(img => img && img.url)
-          .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+          .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+          .slice(0, 30);
 
         return (
           <section className="py-24 bg-[#070709] relative overflow-hidden border-t border-[#16161a]">
@@ -400,46 +402,25 @@ export default function Home() {
                 )}
               </div>
 
-              {/* Images Grid Showcase */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 mb-14">
+              {/* Masonry Photo Showcase matching Image 2 (Horizontal & Vertical natural layout, NO numbers or text) */}
+              <div className="columns-2 sm:columns-3 lg:columns-4 gap-3 sm:gap-4 md:gap-5 mb-14 [column-fill:_balance]">
                 {sortedImages.map((item, idx) => (
                   <motion.div
                     key={idx}
-                    initial={{ opacity: 0, y: 25 }}
+                    initial={{ opacity: 0, y: 20 }}
                     whileInView={{ opacity: 1, y: 0 }}
                     viewport={{ once: true }}
-                    transition={{ delay: idx * 0.08, duration: 0.6 }}
-                    className="group relative rounded-xl overflow-hidden bg-[#111114] border border-[#222228] hover:border-[var(--color-gold)]/60 shadow-xl transition-all duration-500"
+                    transition={{ delay: Math.min(idx * 0.03, 0.4), duration: 0.5 }}
+                    onClick={() => setSelectedWorkLightboxIndex(idx)}
+                    className="break-inside-avoid mb-3 sm:mb-4 md:mb-5 overflow-hidden rounded-sm bg-[#0e0e11] border border-white/5 hover:border-[var(--color-gold)]/60 transition-all duration-500 shadow-md group relative cursor-pointer"
                   >
-                    <div className="aspect-[4/5] sm:aspect-[3/4] w-full overflow-hidden relative">
-                      <img
-                        src={getOptimizedUrl(item.url, 800)}
-                        alt={item.caption || `Selected Work ${idx + 1}`}
-                        className="w-full h-full object-cover grayscale-[25%] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-700 ease-out"
-                        loading={idx < 3 ? 'eager' : 'lazy'}
-                        decoding="async"
-                      />
-                      {/* Vignette Overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-80 group-hover:opacity-60 transition-opacity pointer-events-none" />
-
-                      {/* Top Frame Counter Badge */}
-                      <div className="absolute top-3 left-3 pointer-events-none">
-                        <span className="px-2.5 py-1 bg-black/60 backdrop-blur-md border border-white/10 rounded-full text-[10px] font-mono text-white/80 font-bold uppercase tracking-wider">
-                          0{idx + 1}
-                        </span>
-                      </div>
-
-                      {/* Bottom Caption Pill */}
-                      {item.caption && (
-                        <div className="absolute bottom-3 left-3 right-3 pointer-events-none">
-                          <div className="bg-black/70 backdrop-blur-md border border-[var(--color-gold)]/30 px-3 py-2 rounded-lg text-left">
-                            <span className="text-[11px] font-heading font-medium tracking-wide text-white block truncate">
-                              {item.caption}
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <img
+                      src={getOptimizedUrl(item.url, 1200)}
+                      alt={`Selected Work ${idx + 1}`}
+                      className="w-full h-auto block object-cover group-hover:scale-[1.03] transition-transform duration-700 ease-out"
+                      loading={idx < 8 ? 'eager' : 'lazy'}
+                      decoding="async"
+                    />
                   </motion.div>
                 ))}
               </div>
@@ -457,6 +438,73 @@ export default function Home() {
                 </button>
               </div>
             </div>
+
+            {/* Lightbox Modal for Selected Works */}
+            <AnimatePresence>
+              {selectedWorkLightboxIndex !== null && sortedImages[selectedWorkLightboxIndex] && (
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-[10000] bg-black/95 backdrop-blur-md flex items-center justify-center p-4 select-none"
+                  onClick={() => setSelectedWorkLightboxIndex(null)}
+                >
+                  {/* Close Button */}
+                  <button
+                    onClick={() => setSelectedWorkLightboxIndex(null)}
+                    className="absolute top-6 right-6 p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-20 cursor-pointer"
+                    title="Close"
+                  >
+                    <X className="w-6 h-6" />
+                  </button>
+
+                  {/* Prev Arrow */}
+                  {sortedImages.length > 1 && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedWorkLightboxIndex(prev => (prev > 0 ? prev - 1 : sortedImages.length - 1));
+                      }}
+                      className="absolute left-4 md:left-8 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-[var(--color-gold)] text-white hover:text-black transition-all z-20 cursor-pointer"
+                      title="Previous"
+                    >
+                      <ChevronLeft className="w-6 h-6" />
+                    </button>
+                  )}
+
+                  {/* Next Arrow */}
+                  {sortedImages.length > 1 && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedWorkLightboxIndex(prev => (prev < sortedImages.length - 1 ? prev + 1 : 0));
+                      }}
+                      className="absolute right-4 md:right-8 top-1/2 -translate-y-1/2 p-3 rounded-full bg-white/10 hover:bg-[var(--color-gold)] text-white hover:text-black transition-all z-20 cursor-pointer"
+                      title="Next"
+                    >
+                      <ChevronRight className="w-6 h-6" />
+                    </button>
+                  )}
+
+                  {/* Main Image */}
+                  <motion.div
+                    key={selectedWorkLightboxIndex}
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.95 }}
+                    transition={{ duration: 0.2 }}
+                    onClick={(e) => e.stopPropagation()}
+                    className="max-w-5xl max-h-[88vh] relative overflow-hidden rounded-md shadow-2xl flex items-center justify-center"
+                  >
+                    <img
+                      src={getOptimizedUrl(sortedImages[selectedWorkLightboxIndex].url, 1920)}
+                      alt="Selected Work"
+                      className="max-w-full max-h-[88vh] object-contain block rounded-sm shadow-2xl"
+                    />
+                  </motion.div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
         );
       })()}

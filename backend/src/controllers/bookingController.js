@@ -173,14 +173,52 @@ export const getBookings = async (req, res) => {
 export const updateBookingStatus = async (req, res) => {
   try {
     const { status } = req.body;
-    const booking = await QuoteRequest.findByIdAndUpdate(req.params.id, { status }, { new: true });
+    const booking = await QuoteRequest.findById(req.params.id);
     if (!booking) return res.status(404).json({ message: 'Quote request not found' });
-    
-    // Automatically create or sync Event in Events collection if marked CONFIRMED
-    if (status === 'CONFIRMED') {
-      await syncQuoteToEvent(booking);
+
+    // Find linked event if exists
+    let linkedEvent = null;
+    if (booking.eventId) {
+      linkedEvent = await Event.findById(booking.eventId);
     }
-    
+    if (!linkedEvent) {
+      linkedEvent = await Event.findOne({ quoteId: booking._id });
+    }
+
+    // Guard: Only confirm if an active agreement is established
+    if (status === 'CONFIRMED') {
+      const hasAgreement = Boolean(
+        (booking.agreementVersionNumber && booking.agreementVersionNumber > 0) ||
+        (Array.isArray(booking.versions) && booking.versions.some(v => v.isAgreement)) ||
+        (linkedEvent && (
+          (linkedEvent.agreementVersionNumber && linkedEvent.agreementVersionNumber > 0) ||
+          (Array.isArray(linkedEvent.versions) && linkedEvent.versions.some(v => v.isAgreement))
+        ))
+      );
+
+      if (!hasAgreement) {
+        return res.status(400).json({
+          success: false,
+          requiresAgreement: true,
+          message: 'make the final agreement to confirm'
+        });
+      }
+
+      booking.status = 'CONFIRMED';
+      await booking.save();
+      await syncQuoteToEvent(booking);
+      return res.status(200).json(booking);
+    }
+
+    booking.status = status;
+    await booking.save();
+
+    // If status changed to non-confirmed, also sync to linked event so it doesn't linger in Events
+    if (linkedEvent && linkedEvent.status !== status) {
+      linkedEvent.status = status;
+      await linkedEvent.save();
+    }
+
     res.status(200).json(booking);
   } catch (error) {
     res.status(400).json({ message: error.message });
