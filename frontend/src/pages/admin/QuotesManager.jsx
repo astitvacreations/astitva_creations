@@ -144,11 +144,48 @@ export default function QuotesManager() {
 
   const handleOpenQuotationsForBooking = async (booking) => {
     const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-    let matchedEvent = eventsList.find(e => 
-      (booking.eventId && String(e._id) === String(booking.eventId)) ||
-      (booking.phone && e.phone && e.phone === booking.phone) ||
-      (booking.email && e.email && e.email === booking.email)
-    );
+
+    // Helper functions for clean matching without collisions
+    const normPhone = (p) => (p || '').replace(/\D/g, '').slice(-10);
+    const bPhone = normPhone(booking.phone);
+
+    const isValidUniqueEmail = (em) => {
+      if (!em) return false;
+      const lower = em.trim().toLowerCase();
+      return lower && !['unknown@mail.com', 'client@example.com', 'none', 'n/a', 'noemail@mail.com', 'test@test.com'].includes(lower);
+    };
+    const bEmail = isValidUniqueEmail(booking.email) ? booking.email.trim().toLowerCase() : null;
+
+    const normName = (n) => (n || '').trim().toLowerCase();
+    const bName = normName(booking.customerName);
+
+    // Find linked event with strict customer matching (prevent collisions from placeholder emails like unknown@mail.com)
+    let matchedEvent = eventsList.find(e => {
+      // 1. Direct explicit ID link
+      if (booking.eventId && String(e._id) === String(booking.eventId)) return true;
+      if (e.quoteId && String(e.quoteId) === String(booking._id)) return true;
+
+      const eName = normName(e.customerName || e.clientName);
+
+      // 2. Match by 10-digit phone
+      const ePhone = normPhone(e.phone);
+      if (bPhone && ePhone && bPhone.length === 10 && bPhone === ePhone) {
+        if (!bName || !eName || bName === eName) return true;
+      }
+
+      // 3. Match by verified unique email
+      const eEmail = isValidUniqueEmail(e.email) ? e.email.trim().toLowerCase() : null;
+      if (bEmail && eEmail && bEmail === eEmail) {
+        if (!bName || !eName || bName === eName) return true;
+      }
+
+      // 4. Exact customer name match
+      if (bName && eName && bName.length > 2 && bName === eName) {
+        return true;
+      }
+
+      return false;
+    });
 
     if (!matchedEvent) {
       try {
@@ -174,6 +211,7 @@ export default function QuotesManager() {
         const finalTotal = calculatedTotal > 0 ? calculatedTotal : (booking.estimatedPrice || 0);
 
         const eventPayload = {
+          quoteId: booking._id,
           eventName: `${booking.customerName || 'Client'}'s Event`,
           clientName: booking.customerName || 'Client',
           customerName: booking.customerName || 'Client',

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Helmet } from 'react-helmet-async';
-import { Save, Trash2, Plus, X, Move, Loader2, Edit2 } from 'lucide-react';
+import { Save, Trash2, Plus, X, Move, Loader2, Edit2, ArrowUp, ArrowDown, ImageIcon } from 'lucide-react';
 import { useToastStore } from '../../store/toastStore';
 import { useSettingStore } from '../../store/settingStore';
 import ImageUpload from '../../components/admin/ImageUpload';
@@ -128,6 +128,80 @@ export default function Settings() {
   const [newProgressOptionInput, setNewProgressOptionInput] = useState('');
   const [editingProgressIndex, setEditingProgressIndex] = useState(null);
   const [editProgressInput, setEditProgressInput] = useState('');
+
+  // Selected Works image helpers
+  const handleAddSelectedWorkImage = () => {
+    setFormData(prev => {
+      const sw = prev.selectedWorks || {};
+      const currentImgs = sw.images || [];
+      const newImg = {
+        url: '',
+        caption: `Selected Work #${currentImgs.length + 1}`,
+        order: currentImgs.length + 1
+      };
+      return {
+        ...prev,
+        selectedWorks: {
+          ...sw,
+          images: [...currentImgs, newImg]
+        }
+      };
+    });
+  };
+
+  const handleRemoveSelectedWorkImage = (index) => {
+    setFormData(prev => {
+      const sw = prev.selectedWorks || {};
+      const currentImgs = (sw.images || []).filter((_, i) => i !== index);
+      const reordered = currentImgs.map((img, i) => ({ ...img, order: i + 1 }));
+      return {
+        ...prev,
+        selectedWorks: {
+          ...sw,
+          images: reordered
+        }
+      };
+    });
+  };
+
+  const handleMoveSelectedWorkImage = (index, direction) => {
+    setFormData(prev => {
+      const sw = prev.selectedWorks || {};
+      const currentImgs = [...(sw.images || [])];
+      const targetIndex = direction === 'up' ? index - 1 : index + 1;
+      if (targetIndex < 0 || targetIndex >= currentImgs.length) return prev;
+
+      const temp = currentImgs[index];
+      currentImgs[index] = currentImgs[targetIndex];
+      currentImgs[targetIndex] = temp;
+
+      const reordered = currentImgs.map((img, i) => ({ ...img, order: i + 1 }));
+      return {
+        ...prev,
+        selectedWorks: {
+          ...sw,
+          images: reordered
+        }
+      };
+    });
+  };
+
+  const handleUpdateSelectedWorkImage = (index, field, value) => {
+    setFormData(prev => {
+      const sw = prev.selectedWorks || {};
+      const currentImgs = [...(sw.images || [])];
+      if (currentImgs[index]) {
+        currentImgs[index] = { ...currentImgs[index], [field]: value };
+      }
+      return {
+        ...prev,
+        selectedWorks: {
+          ...sw,
+          images: currentImgs
+        }
+      };
+    });
+  };
 
   useEffect(() => { fetchSettings(); }, []);
 
@@ -925,7 +999,186 @@ export default function Settings() {
           </div>
         </motion.div>
 
-        {/* ── Customizable Service Categories & Sub-Events ── */}
+        {/* ── Home "Selected Works" Gallery Showcase ── */}
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }} className="bg-[#111] border border-[#222]">
+          <div className="p-6 border-b border-[#222] flex items-center justify-between flex-wrap gap-4">
+            <div>
+              <h3 className="font-heading text-xl text-white mb-1">Home "Selected Works" Showcase Gallery</h3>
+              <p className="text-[#A1A1A1] text-xs uppercase tracking-widest">
+                Displayed on the homepage between "Why Astitva Creations" and "What We Do". Reorder and edit photos easily.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddSelectedWorkImage}
+              className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c49f33] text-black font-bold text-xs uppercase tracking-wider rounded-sm flex items-center gap-2 transition-colors shadow-md"
+            >
+              <Plus className="w-4 h-4" /> Add Photo
+            </button>
+          </div>
+
+          <div className="p-6 space-y-6">
+            {/* Tagline, Title, Description */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div>
+                <label className={labelClass}>Section Tagline (Gold Uppercase)</label>
+                <input
+                  type="text"
+                  value={formData.selectedWorks?.tagline ?? 'CURATED PORTFOLIO'}
+                  onChange={e => setFormData(prev => ({
+                    ...prev,
+                    selectedWorks: { ...(prev.selectedWorks || {}), tagline: e.target.value }
+                  }))}
+                  placeholder="e.g. CURATED PORTFOLIO"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Section Title (Serif Heading)</label>
+                <input
+                  type="text"
+                  value={formData.selectedWorks?.title ?? 'Selected Works'}
+                  onChange={e => setFormData(prev => ({
+                    ...prev,
+                    selectedWorks: { ...(prev.selectedWorks || {}), title: e.target.value }
+                  }))}
+                  placeholder="e.g. Selected Works"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>CTA Button Text</label>
+                <input
+                  type="text"
+                  value={formData.selectedWorks?.buttonText ?? 'VIEW PORTFOLIO'}
+                  onChange={e => setFormData(prev => ({
+                    ...prev,
+                    selectedWorks: { ...(prev.selectedWorks || {}), buttonText: e.target.value }
+                  }))}
+                  placeholder="e.g. VIEW PORTFOLIO"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className={labelClass}>Section Description Subtitle</label>
+              <input
+                type="text"
+                value={formData.selectedWorks?.description ?? 'A glimpse into our timeless love stories and celebratory frames.'}
+                onChange={e => setFormData(prev => ({
+                  ...prev,
+                  selectedWorks: { ...(prev.selectedWorks || {}), description: e.target.value }
+                }))}
+                placeholder="A brief subtitle introducing the selected works collection..."
+                className={inputClass}
+              />
+            </div>
+
+            {/* Photos List with Reordering */}
+            <div className="space-y-3 pt-2">
+              <label className={labelClass}>
+                Gallery Photos & Display Order ({(formData.selectedWorks?.images || []).length} photos)
+              </label>
+
+              {(formData.selectedWorks?.images || []).length === 0 ? (
+                <div className="p-8 text-center border border-dashed border-[#333] rounded-sm text-[#777] text-xs">
+                  No images in Selected Works yet. Click "+ Add Photo" to add images.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {(formData.selectedWorks?.images || []).map((img, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-[#0b0b0e] border border-[#222] hover:border-[#333] p-3.5 rounded-sm flex flex-col md:flex-row items-center gap-4 transition-all"
+                    >
+                      {/* Order Badge & Reorder Arrows */}
+                      <div className="flex md:flex-col items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveSelectedWorkImage(idx, 'up')}
+                          className="p-1 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          title="Move Up in display order"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-6 h-6 rounded-full bg-[var(--color-gold)]/20 text-[var(--color-gold)] font-mono text-[11px] font-bold flex items-center justify-center border border-[var(--color-gold)]/40">
+                          {idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={idx === (formData.selectedWorks?.images || []).length - 1}
+                          onClick={() => handleMoveSelectedWorkImage(idx, 'down')}
+                          className="p-1 text-[#888] hover:text-white hover:bg-[#222] rounded disabled:opacity-20 disabled:hover:bg-transparent transition-colors"
+                          title="Move Down in display order"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Photo Thumbnail */}
+                      <div className="w-24 h-24 rounded-sm overflow-hidden bg-[#16161b] border border-[#2c2c34] shrink-0 relative flex items-center justify-center">
+                        {img.url ? (
+                          <img src={img.url} alt={img.caption || `Work ${idx + 1}`} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="text-center p-2 text-[#555]">
+                            <ImageIcon className="w-6 h-6 mx-auto mb-1 opacity-40" />
+                            <span className="text-[9px] uppercase tracking-wider block">No Image</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Inputs: URL & Caption */}
+                      <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-[10px] text-[#888] uppercase tracking-wider block mb-1">Image URL</label>
+                          <input
+                            type="text"
+                            value={img.url || ''}
+                            onChange={(e) => handleUpdateSelectedWorkImage(idx, 'url', e.target.value)}
+                            placeholder="https://res.cloudinary.com/..."
+                            className={inputClass}
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-[#888] uppercase tracking-wider block mb-1">Caption / Subtitle</label>
+                          <input
+                            type="text"
+                            value={img.caption || ''}
+                            onChange={(e) => handleUpdateSelectedWorkImage(idx, 'caption', e.target.value)}
+                            placeholder="e.g. Traditional Wedding Ceremony"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Upload & Delete Actions */}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <ImageUpload
+                          label="Upload"
+                          multiple={false}
+                          onUpload={(data) => {
+                            const url = typeof data === 'string' ? data : data?.url;
+                            if (url) handleUpdateSelectedWorkImage(idx, 'url', url);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSelectedWorkImage(idx)}
+                          className="p-2 text-rose-400 hover:text-rose-300 hover:bg-rose-950/40 rounded border border-rose-900/30 transition-colors"
+                          title="Delete photo from Selected Works"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </motion.div>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }} className="bg-[#111] border border-[#222]">
           <div className="p-6 border-b border-[#222]">
             <h3 className="font-heading text-xl text-white mb-1">Customizable Service Categories & Sub-Events</h3>

@@ -49,6 +49,51 @@ const settingSchema = new mongoose.Schema(
         ]
       }
     },
+    selectedWorks: {
+      tagline: { type: String, default: 'CURATED PORTFOLIO' },
+      title: { type: String, default: 'Selected Works' },
+      description: { type: String, default: 'A glimpse into our timeless love stories and celebratory frames.' },
+      buttonText: { type: String, default: 'VIEW PORTFOLIO' },
+      images: {
+        type: [{
+          url: { type: String, required: true },
+          caption: { type: String, default: '' },
+          order: { type: Number, default: 0 }
+        }],
+        default: [
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472868/astitva_creations/nu0nrasmrozed9wo10wy.jpg',
+            caption: 'Traditional Wedding Rituals',
+            order: 1
+          },
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472874/astitva_creations/t9gez0dfzqpbzcwi2hs7.jpg',
+            caption: 'Romantic Sunset Pre-Wedding',
+            order: 2
+          },
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472877/astitva_creations/siytaappqeemuvebeh5z.jpg',
+            caption: 'Candid Emotional Moments',
+            order: 3
+          },
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472886/astitva_creations/ayb96whr4gttpbnts7kf.jpg',
+            caption: 'South Indian Bride Portrait',
+            order: 4
+          },
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472895/astitva_creations/wzzfndcc3yfmrof9xp1q.jpg',
+            caption: 'Intimate Ceremony Celebrations',
+            order: 5
+          },
+          {
+            url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472898/astitva_creations/qpqws0ukbndmnxvux1pa.jpg',
+            caption: 'Cinematic Reception Glamour',
+            order: 6
+          }
+        ]
+      }
+    },
     serviceCategories: {
       type: mongoose.Schema.Types.Mixed,
       default: {

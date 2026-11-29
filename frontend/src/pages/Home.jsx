@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Helmet } from 'react-helmet-async';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Film } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Film, X } from 'lucide-react';
 
 import { useTestimonialStore } from '../store/testimonialStore';
 import { useServiceStore } from '../store/serviceStore';
@@ -87,6 +87,7 @@ export default function Home() {
   const { settings, fetchSettings } = useSettingStore();
   const [currentTestimonial, setCurrentTestimonial] = useState(0);
   const [activeSlide, setActiveSlide] = useState(0);
+  const [portfolioModalOpen, setPortfolioModalOpen] = useState(false);
 
   // Ref for "Who We Are" section — used to trigger the quote popup
   const whoWeAreRef = useRef(null);
@@ -330,6 +331,234 @@ export default function Home() {
           </section>
         );
       })()}
+
+      {/* ─── Selected Works (Inbetween "Why Astitva" and "What We Do") ─── */}
+      {(() => {
+        const sw = settings?.selectedWorks || {};
+        const tagline = sw.tagline || 'CURATED PORTFOLIO';
+        const title = sw.title || 'Selected Works';
+        const description = sw.description || 'A glimpse into our timeless love stories and celebratory frames.';
+        const buttonText = sw.buttonText || 'VIEW PORTFOLIO';
+        
+        const rawImages = Array.isArray(sw.images) && sw.images.length > 0
+          ? sw.images
+          : [
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472868/astitva_creations/nu0nrasmrozed9wo10wy.jpg', caption: 'Traditional Wedding Rituals', order: 1 },
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472874/astitva_creations/t9gez0dfzqpbzcwi2hs7.jpg', caption: 'Romantic Sunset Pre-Wedding', order: 2 },
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472877/astitva_creations/siytaappqeemuvebeh5z.jpg', caption: 'Candid Emotional Moments', order: 3 },
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472886/astitva_creations/ayb96whr4gttpbnts7kf.jpg', caption: 'South Indian Bride Portrait', order: 4 },
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472895/astitva_creations/wzzfndcc3yfmrof9xp1q.jpg', caption: 'Intimate Ceremony Celebrations', order: 5 },
+              { url: 'https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472898/astitva_creations/qpqws0ukbndmnxvux1pa.jpg', caption: 'Cinematic Reception Glamour', order: 6 }
+            ];
+
+        const sortedImages = rawImages
+          .filter(img => img && img.url)
+          .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+
+        return (
+          <section className="py-24 bg-[#070709] relative overflow-hidden border-t border-[#16161a]">
+            {/* Subtle Ambient Background Glow */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[350px] bg-[var(--color-gold)]/5 rounded-full blur-[140px] pointer-events-none" />
+
+            <div className="max-w-7xl mx-auto px-4 lg:px-8 relative z-10">
+              {/* Section Header */}
+              <div className="text-center max-w-2xl mx-auto mb-14 md:mb-16">
+                <motion.span
+                  initial={{ opacity: 0, y: -10 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  className="text-[var(--color-gold)] uppercase tracking-[0.35em] text-xs font-semibold block mb-3"
+                >
+                  {tagline}
+                </motion.span>
+                <motion.h2
+                  initial={{ opacity: 0, y: -15 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: 0.1 }}
+                  className="font-heading text-3xl sm:text-4xl lg:text-5xl text-white mb-4 leading-tight"
+                >
+                  {title}
+                </motion.h2>
+                <motion.div
+                  initial={{ scaleX: 0 }}
+                  whileInView={{ scaleX: 1 }}
+                  viewport={{ once: true }}
+                  transition={{ delay: 0.2, duration: 0.8 }}
+                  className="w-16 h-0.5 bg-[var(--color-gold)] mx-auto mb-4"
+                />
+                {description && (
+                  <motion.p
+                    initial={{ opacity: 0, y: 10 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: 0.25 }}
+                    className="text-[#999] text-xs sm:text-sm font-light leading-relaxed max-w-xl mx-auto"
+                  >
+                    {description}
+                  </motion.p>
+                )}
+              </div>
+
+              {/* Images Grid Showcase */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8 mb-14">
+                {sortedImages.map((item, idx) => (
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, y: 25 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ delay: idx * 0.08, duration: 0.6 }}
+                    className="group relative rounded-xl overflow-hidden bg-[#111114] border border-[#222228] hover:border-[var(--color-gold)]/60 shadow-xl transition-all duration-500"
+                  >
+                    <div className="aspect-[4/5] sm:aspect-[3/4] w-full overflow-hidden relative">
+                      <img
+                        src={getOptimizedUrl(item.url, 800)}
+                        alt={item.caption || `Selected Work ${idx + 1}`}
+                        className="w-full h-full object-cover grayscale-[25%] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-700 ease-out"
+                        loading={idx < 3 ? 'eager' : 'lazy'}
+                        decoding="async"
+                      />
+                      {/* Vignette Overlay */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-80 group-hover:opacity-60 transition-opacity pointer-events-none" />
+
+                      {/* Top Frame Counter Badge */}
+                      <div className="absolute top-3 left-3 pointer-events-none">
+                        <span className="px-2.5 py-1 bg-black/60 backdrop-blur-md border border-white/10 rounded-full text-[10px] font-mono text-white/80 font-bold uppercase tracking-wider">
+                          0{idx + 1}
+                        </span>
+                      </div>
+
+                      {/* Bottom Caption Pill */}
+                      {item.caption && (
+                        <div className="absolute bottom-3 left-3 right-3 pointer-events-none">
+                          <div className="bg-black/70 backdrop-blur-md border border-[var(--color-gold)]/30 px-3 py-2 rounded-lg text-left">
+                            <span className="text-[11px] font-heading font-medium tracking-wide text-white block truncate">
+                              {item.caption}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                ))}
+              </div>
+
+              {/* View Portfolio Button */}
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={() => setPortfolioModalOpen(true)}
+                  style={{ fontFamily: 'Montserrat, sans-serif' }}
+                  className="inline-flex items-center gap-3 px-9 py-4 bg-[var(--color-gold)] hover:bg-white text-black font-extrabold uppercase tracking-[0.25em] text-xs rounded-sm transition-all duration-300 shadow-xl shadow-[rgba(177,146,71,0.2)] hover:shadow-white/20 group cursor-pointer"
+                >
+                  <span>{buttonText}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 stroke-[2.5]" />
+                </button>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* ─── View Portfolio Choice Modal (Wedding / Pre Wedding) ─── */}
+      <AnimatePresence>
+        {portfolioModalOpen && (
+          <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 15 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 15 }}
+              transition={{ duration: 0.3 }}
+              className="bg-[#0f0f13] border border-[#2a2a32] rounded-2xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative text-center overflow-hidden"
+            >
+              {/* Top ambient gold glow */}
+              <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-80 h-32 bg-[var(--color-gold)]/10 rounded-full blur-3xl pointer-events-none" />
+
+              {/* Close Button */}
+              <button
+                type="button"
+                onClick={() => setPortfolioModalOpen(false)}
+                className="absolute top-5 right-5 p-2 text-[#888] hover:text-white hover:bg-white/10 rounded-full transition-colors z-10"
+                title="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <span className="text-[var(--color-gold)] uppercase tracking-[0.3em] text-xs font-bold block mb-2">
+                Explore Our Portfolio
+              </span>
+              <h3 className="font-heading text-2xl sm:text-3xl text-white mb-2">
+                Select a Collection
+              </h3>
+              <p className="text-[#888] text-xs sm:text-sm font-light max-w-md mx-auto mb-8">
+                Immerse yourself in our cinematic wedding films and breathtaking pre-wedding destination stories.
+              </p>
+
+              {/* Two Interactive Selection Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-left">
+                {/* 1. Wedding Collection */}
+                <Link
+                  to="/services/weddings"
+                  onClick={() => setPortfolioModalOpen(false)}
+                  className="group relative rounded-xl overflow-hidden border border-[#26262e] hover:border-[var(--color-gold)] bg-gradient-to-b from-[#16161c] to-[#0c0c0f] p-4 transition-all duration-300 hover:shadow-[0_10px_30px_rgba(177,146,71,0.2)] block"
+                >
+                  <div className="aspect-[16/10] rounded-lg overflow-hidden mb-4 bg-black relative">
+                    <img
+                      src="https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472868/astitva_creations/nu0nrasmrozed9wo10wy.jpg"
+                      alt="Wedding Portfolio"
+                      className="w-full h-full object-cover grayscale-[20%] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+                    <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded bg-black/70 border border-[var(--color-gold)]/40 text-[9px] font-mono text-[var(--color-gold)] uppercase tracking-wider font-bold">
+                      Wedding
+                    </span>
+                  </div>
+                  <h4 className="font-heading text-lg sm:text-xl text-white group-hover:text-[var(--color-gold)] transition-colors mb-1 uppercase tracking-wider">
+                    Wedding Films & Photos
+                  </h4>
+                  <p className="text-[#888] text-xs font-light leading-relaxed mb-3 line-clamp-2">
+                    Sacred rituals, heartfelt vows, and majestic celebrations captured across South India.
+                  </p>
+                  <span className="text-[var(--color-gold)] uppercase tracking-widest text-[10px] font-bold inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>View Wedding Portfolio</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
+
+                {/* 2. Pre Wedding Collection */}
+                <Link
+                  to="/services/pre-wedding-shoots"
+                  onClick={() => setPortfolioModalOpen(false)}
+                  className="group relative rounded-xl overflow-hidden border border-[#26262e] hover:border-[var(--color-gold)] bg-gradient-to-b from-[#16161c] to-[#0c0c0f] p-4 transition-all duration-300 hover:shadow-[0_10px_30px_rgba(177,146,71,0.2)] block"
+                >
+                  <div className="aspect-[16/10] rounded-lg overflow-hidden mb-4 bg-black relative">
+                    <img
+                      src="https://res.cloudinary.com/dbvr8xzxq/image/upload/v1779472874/astitva_creations/t9gez0dfzqpbzcwi2hs7.jpg"
+                      alt="Pre Wedding Portfolio"
+                      className="w-full h-full object-cover grayscale-[20%] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
+                    <span className="absolute bottom-2 left-2 px-2.5 py-0.5 rounded bg-black/70 border border-[var(--color-gold)]/40 text-[9px] font-mono text-[var(--color-gold)] uppercase tracking-wider font-bold">
+                      Pre Wedding
+                    </span>
+                  </div>
+                  <h4 className="font-heading text-lg sm:text-xl text-white group-hover:text-[var(--color-gold)] transition-colors mb-1 uppercase tracking-wider">
+                    Pre Wedding Shoots
+                  </h4>
+                  <p className="text-[#888] text-xs font-light leading-relaxed mb-3 line-clamp-2">
+                    Scenic destinations, romantic sunset shores, and cinematic concept films before the big day.
+                  </p>
+                  <span className="text-[var(--color-gold)] uppercase tracking-widest text-[10px] font-bold inline-flex items-center gap-1.5 group-hover:translate-x-1 transition-transform">
+                    <span>View Pre-Wedding Portfolio</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </Link>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* ─── What We Do ─── */}
       <section className="py-20 bg-[#0B0B0B]">
