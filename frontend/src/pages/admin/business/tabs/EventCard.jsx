@@ -27,6 +27,9 @@ export default function EventCard({
   const total = event.finalTotal || 0;
   const paid = Number(event.paidAmount || 0);
   const pending = Math.max(0, total - paid);
+  const shootExpensesTotal = (expenses || [])
+    .filter((e) => String(e.referenceId?._id || e.referenceId || '') === String(event._id))
+    .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const status = event.status || 'PENDING';
 
   const statusColorClass = 
@@ -100,18 +103,22 @@ export default function EventCard({
         </div>
 
         {/* 4. Financials Summary Bar */}
-        <div className="bg-[#09090b] rounded-lg border border-[#222] p-2.5 flex items-center justify-between text-xs mb-4">
-          <div>
+        <div className="bg-[#09090b] rounded-lg border border-[#222] p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs mb-4">
+          <div className="min-w-0">
             <span className="text-[9px] text-[#777] uppercase tracking-wider block font-bold">Total</span>
-            <span className="font-bold text-white">₹{total.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-white truncate block">₹{total.toLocaleString('en-IN')}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[9px] text-[#777] uppercase tracking-wider block font-bold">Paid</span>
-            <span className="font-bold text-green-400">₹{paid.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-green-400 truncate block">₹{paid.toLocaleString('en-IN')}</span>
           </div>
-          <div>
+          <div className="min-w-0">
             <span className="text-[9px] text-[#777] uppercase tracking-wider block font-bold">Pending</span>
-            <span className="font-bold text-amber-400">₹{pending.toLocaleString('en-IN')}</span>
+            <span className="font-bold text-amber-400 truncate block">₹{pending.toLocaleString('en-IN')}</span>
+          </div>
+          <div className="min-w-0">
+            <span className="text-[9px] text-[#777] uppercase tracking-wider block font-bold">Expenses</span>
+            <span className="font-bold text-rose-400 truncate block">₹{shootExpensesTotal.toLocaleString('en-IN')}</span>
           </div>
         </div>
 

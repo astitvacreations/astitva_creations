@@ -57,7 +57,19 @@ export const getBusinessOverview = async (req, res) => {
 
     // Expenses
     const expenseDateQuery = buildDateQuery(req, 'expenseDate');
-    const expenses = await Expense.find(expenseDateQuery);
+    const rawExpenses = await Expense.find(expenseDateQuery).sort({ expenseDate: -1 }).lean();
+    const expenseRefIds = [...new Set(rawExpenses.map(e => e.referenceId).filter(Boolean).map(String))];
+    const linkedExpenseEvents = expenseRefIds.length > 0
+      ? await Event.find({ _id: { $in: expenseRefIds } }).select('eventName customerName').lean()
+      : [];
+    const expenseEventMap = new Map(
+      linkedExpenseEvents.map(ev => [String(ev._id), ev.eventName || ev.customerName || ''])
+    );
+    const expenses = rawExpenses.map(e => ({
+      ...e,
+      shootTitle: e.referenceId ? (expenseEventMap.get(String(e.referenceId)) || '') : '',
+      expenseScope: e.category === 'GENERAL_STUDIO' ? 'STUDIO' : 'SHOOT'
+    }));
     // 4) Total Expenses
     const totalExpenses = expenses.reduce((acc, curr) => acc + (Number(curr.amount) || 0), 0);
 
@@ -96,6 +108,7 @@ export const getBusinessOverview = async (req, res) => {
         },
         partnerShares,
         studioExpenses,
+        expenses,
         breakdown: {
           events: {
             total: totalBusiness,

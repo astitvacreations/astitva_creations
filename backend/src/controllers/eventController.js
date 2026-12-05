@@ -123,6 +123,16 @@ export const createEvent = async (req, res) => {
 };
 
 export const updateEvent = async (req, res) => {
+  const syncPaidAmountToVersions = (evt) => {
+    if (!Array.isArray(evt.versions)) return;
+    const paid = Number(evt.paidAmount || 0);
+    evt.versions.forEach((v) => {
+      const vNet = Math.max(0, Number(v.totalAmount || 0) - Number(v.discount || 0));
+      v.paidAmount = paid;
+      v.pendingAmount = Math.max(0, vNet - paid);
+    });
+  };
+
   try {
     const event = await Event.findById(req.params.id);
     if (!event) return res.status(404).json({ success: false, message: 'Event not found' });
@@ -182,6 +192,7 @@ export const updateEvent = async (req, res) => {
         } else {
           event.paymentStatus = 'Unpaid';
         }
+        syncPaidAmountToVersions(event);
       }
 
       await event.save();
@@ -213,6 +224,7 @@ export const updateEvent = async (req, res) => {
       } else {
         event.paymentStatus = 'Unpaid';
       }
+      syncPaidAmountToVersions(event);
     }
 
     await event.save();
@@ -368,6 +380,7 @@ export const getAgreementPDF = async (req, res) => {
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     return res.send(pdfBuffer);
   } catch (error) {
     console.error('Get Agreement PDF Error:', error);
@@ -392,6 +405,7 @@ export const getQuotationVersionPDF = async (req, res) => {
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     return res.send(pdfBuffer);
   } catch (error) {
     console.error('Get Quotation Version PDF Error:', error);
@@ -473,6 +487,7 @@ export const getEventPDF = async (req, res) => {
     const safeName = (event.customerName || 'Client').replace(/[^a-zA-Z0-9]/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename=Astitva_Creations_Invoice_${safeName}.pdf`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     
     return res.send(pdfBuffer);
   } catch (error) {

@@ -1899,8 +1899,8 @@ export default function QuotesManager() {
     }
   };
 
-  const handleApplyDiscount = async (e) => {
-    e.preventDefault();
+  const handleApplyDiscount = async (e, sendEmail = true) => {
+    if (e && e.preventDefault) e.preventDefault();
     if (!discountQuote) return;
     const value = parseFloat(discountValue);
     if (isNaN(value) || value < 0) {
@@ -1921,9 +1921,12 @@ export default function QuotesManager() {
 
     setIsApplyingDiscount(true);
     try {
-      const updated = await applyDiscount(discountQuote._id, discountType, value);
+      const updated = await applyDiscount(discountQuote._id, discountType, value, sendEmail);
       await fetchEventsList();
-      addToast(`Discount applied! Revised proposal emailed.`, 'success');
+      addToast(
+        sendEmail ? 'Discount applied! Revised proposal emailed.' : 'Discount saved successfully!',
+        'success'
+      );
       
       // Update selectedQuote details review modal if open
       if (selectedQuote && selectedQuote._id === discountQuote._id) {
@@ -2510,7 +2513,7 @@ export default function QuotesManager() {
                 </div>
 
                 {/* Form Body */}
-                <form onSubmit={handleApplyDiscount} className="p-6 space-y-5">
+                <form onSubmit={(e) => handleApplyDiscount(e, false)} className="p-6 space-y-5">
                   <div className="space-y-2">
                     <label className="text-[10px] uppercase tracking-widest text-[#777] font-bold block">Discount Type</label>
                     <div className="flex gap-2">
@@ -2567,8 +2570,8 @@ export default function QuotesManager() {
                     </div>
                     <p className="text-[9px] text-[#555]">
                       {discountType === 'percentage' 
-                        ? 'Apply a percentage discount based on the estimate. Once applied, a revised proposal PDF will be generated and emailed automatically to both the client and the admin.'
-                        : 'Apply a custom flat discount. Once applied, a revised proposal PDF will be generated and emailed automatically to both the client and the admin.'}
+                        ? 'Apply a percentage discount based on the estimate. Click Save to store the discount, or Send Email to save and email the revised proposal PDF.'
+                        : 'Apply a custom flat discount. Click Save to store the discount, or Send Email to save and email the revised proposal PDF.'}
                     </p>
                   </div>
 
@@ -2604,7 +2607,7 @@ export default function QuotesManager() {
                   })()}
 
                   {/* Action Buttons */}
-                  <div className="flex justify-end gap-3 pt-2">
+                  <div className="flex flex-wrap justify-end gap-3 pt-2">
                     <button 
                       type="button"
                       onClick={() => {
@@ -2616,11 +2619,20 @@ export default function QuotesManager() {
                       Cancel
                     </button>
                     <button 
-                      type="submit"
+                      type="button"
+                      onClick={() => handleApplyDiscount(null, false)}
+                      disabled={isApplyingDiscount}
+                      className="px-5 py-2.5 border border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[var(--color-gold)]/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-xs uppercase tracking-widest font-extrabold rounded-sm"
+                    >
+                      {isApplyingDiscount ? 'Saving...' : 'Save'}
+                    </button>
+                    <button 
+                      type="button"
+                      onClick={() => handleApplyDiscount(null, true)}
                       disabled={isApplyingDiscount}
                       className="px-5 py-2.5 bg-[var(--color-gold)] text-black hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors text-xs uppercase tracking-widest font-extrabold rounded-sm"
                     >
-                      {isApplyingDiscount ? 'Applying...' : 'Apply & Send Revised Emails'}
+                      {isApplyingDiscount ? 'Sending...' : 'Send Email'}
                     </button>
                   </div>
                 </form>

@@ -445,6 +445,7 @@ export const getBookingPDF = async (req, res) => {
     const safeName = booking.customerName.replace(/[^a-zA-Z0-9]/g, '_');
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename=Astitva_Creations_Proposal_${safeName}.pdf`);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     
     return res.send(pdfBuffer);
   } catch (error) {
@@ -453,12 +454,12 @@ export const getBookingPDF = async (req, res) => {
   }
 };
 
-// @desc    Apply administrative discount & trigger revised emails
+// @desc    Apply administrative discount & optionally trigger revised emails
 // @route   PATCH /api/bookings/:id/discount
 // @access  Admin
 export const applyDiscount = async (req, res) => {
   try {
-    const { discountType, discountValue } = req.body;
+    const { discountType, discountValue, sendEmail = true } = req.body;
 
     if (!['amount', 'percentage'].includes(discountType)) {
       return res.status(400).json({ success: false, message: 'Invalid discount type' });
@@ -491,8 +492,10 @@ export const applyDiscount = async (req, res) => {
 
     await syncQuoteFinancialsToLinkedEvent(booking);
 
-    // Trigger revised confirmation & notification emails
-    sendQuotationEmails(booking);
+    // Trigger revised confirmation & notification emails only when requested
+    if (sendEmail !== false) {
+      sendQuotationEmails(booking);
+    }
 
     return res.status(200).json({ success: true, data: booking });
   } catch (error) {

@@ -12,6 +12,9 @@ export default function BusinessOverviewTab({ filter }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+  const [expenseTypeFilter, setExpenseTypeFilter] = useState('BOTH');
+  const [expStartDate, setExpStartDate] = useState('');
+  const [expEndDate, setExpEndDate] = useState('');
 
   useEffect(() => {
     fetchOverview();
@@ -52,8 +55,28 @@ export default function BusinessOverviewTab({ filter }) {
     }
   };
 
-  const { overview = {}, breakdown = {}, partnerShares = [], studioExpenses = [] } = data || {};
+  const { overview = {}, breakdown = {}, partnerShares = [], studioExpenses = [], expenses: allExpenses } = data || {};
   const events = breakdown?.events || {};
+  const sourceExpenses = Array.isArray(allExpenses) ? allExpenses : studioExpenses;
+
+  const filteredExpenses = sourceExpenses.filter((expense) => {
+    const isStudio = expense.category === 'GENERAL_STUDIO';
+    if (expenseTypeFilter === 'STUDIO' && !isStudio) return false;
+    if (expenseTypeFilter === 'SHOOT' && isStudio) return false;
+
+    const expDate = expense.expenseDate ? new Date(expense.expenseDate) : null;
+    if (expStartDate && expDate) {
+      const start = new Date(`${expStartDate}T00:00:00`);
+      if (expDate < start) return false;
+    }
+    if (expEndDate && expDate) {
+      const end = new Date(`${expEndDate}T23:59:59.999`);
+      if (expDate > end) return false;
+    }
+    return true;
+  });
+
+  const filteredExpenseTotal = filteredExpenses.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
 
   const formatCurrency = (amount) => {
     if (typeof amount !== 'number' || isNaN(amount)) return '₹0';
@@ -232,16 +255,78 @@ export default function BusinessOverviewTab({ filter }) {
         </div>
       </div>
 
-      {/* Studio Expenditures */}
+      {/* Expenditures Ledger (Studio & Shoot Expenses) */}
       <div className="bg-[#111] border border-[#222] rounded-xl p-6">
-        <div className="flex justify-between items-center mb-6">
-          <h3 className="text-sm font-bold text-white uppercase tracking-wider">Studio Expenditures</h3>
-          <button 
-            onClick={() => setExpenseModalOpen(true)}
-            className="px-4 py-2 bg-white text-black text-xs font-bold uppercase tracking-widest rounded-md hover:bg-gray-200 transition-colors"
-          >
-            Add Expense
-          </button>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+          <div>
+            <h3 className="text-sm font-bold text-white uppercase tracking-wider">Expenditures</h3>
+            <p className="text-[11px] text-[#A1A1A1] mt-1">
+              Showing {filteredExpenses.length} expense{filteredExpenses.length === 1 ? '' : 's'} &bull; Total:{' '}
+              <span className="text-red-400 font-semibold">{formatCurrency(filteredExpenseTotal)}</span>
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Expense Type Filter */}
+            <div className="inline-flex bg-[#0a0a0a] border border-[#262626] rounded-md p-0.5">
+              {[
+                { key: 'BOTH', label: 'Both' },
+                { key: 'STUDIO', label: 'Studio Expenditures' },
+                { key: 'SHOOT', label: 'Shoot Expenses' },
+              ].map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => setExpenseTypeFilter(opt.key)}
+                  className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded transition-colors ${
+                    expenseTypeFilter === opt.key
+                      ? 'bg-[var(--color-gold)] text-black'
+                      : 'text-[#A1A1A1] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Date Range Filter */}
+            <div className="flex items-center gap-2 bg-[#0a0a0a] border border-[#262626] rounded-md px-2.5 py-1">
+              <input
+                type="date"
+                value={expStartDate}
+                onChange={(e) => setExpStartDate(e.target.value)}
+                aria-label="Expense start date"
+                className="bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
+              />
+              <span className="text-[10px] text-[#666] uppercase">to</span>
+              <input
+                type="date"
+                value={expEndDate}
+                onChange={(e) => setExpEndDate(e.target.value)}
+                aria-label="Expense end date"
+                className="bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
+              />
+              {(expStartDate || expEndDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpStartDate('');
+                    setExpEndDate('');
+                  }}
+                  className="text-[10px] uppercase tracking-wider text-[var(--color-gold)] hover:text-white pl-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+
+            <button 
+              onClick={() => setExpenseModalOpen(true)}
+              className="px-4 py-2 bg-white text-black text-xs font-bold uppercase tracking-widest rounded-md hover:bg-gray-200 transition-colors"
+            >
+              Add Expense
+            </button>
+          </div>
         </div>
         
         <div className="overflow-x-auto">
@@ -256,27 +341,46 @@ export default function BusinessOverviewTab({ filter }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#222]">
-              {(!studioExpenses || studioExpenses.length === 0) && (
+              {filteredExpenses.length === 0 && (
                 <tr>
-                  <td colSpan="5" className="px-4 py-8 text-center text-[#A1A1A1]">No studio expenses found for this period.</td>
+                  <td colSpan="5" className="px-4 py-8 text-center text-[#A1A1A1]">No expenses found for this filter.</td>
                 </tr>
               )}
-              {studioExpenses && studioExpenses.map(expense => (
-                <tr key={expense._id} className="hover:bg-[#1a1a1a] transition-colors">
-                  <td className="px-4 py-3 whitespace-nowrap">{new Date(expense.expenseDate).toLocaleDateString()}</td>
-                  <td className="px-4 py-3 whitespace-nowrap">{expense.category}</td>
-                  <td className="px-4 py-3 text-white">{expense.expenseName}</td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right font-medium text-red-500">{formatCurrency(expense.amount)}</td>
-                  <td className="px-4 py-3 whitespace-nowrap text-center">
-                    <button 
-                      onClick={() => deleteExpense(expense._id)}
-                      className="p-2 text-red-500 hover:bg-red-500/10 rounded transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {filteredExpenses.map(expense => {
+                const isStudio = expense.category === 'GENERAL_STUDIO';
+                return (
+                  <tr key={expense._id} className="hover:bg-[#1a1a1a] transition-colors">
+                    <td className="px-4 py-3 whitespace-nowrap">{new Date(expense.expenseDate).toLocaleDateString()}</td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                        isStudio
+                          ? 'bg-blue-500/10 text-blue-400 border-blue-500/20'
+                          : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                      }`}>
+                        {isStudio ? 'Studio Expenditure' : 'Shoot Expense'}
+                      </span>
+                      {expense.shootTitle && (
+                        <span className="block text-[11px] text-[#888] mt-0.5">{expense.shootTitle}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-white">
+                      {expense.expenseName}
+                      {expense.description && (
+                        <span className="block text-[11px] text-[#777]">{expense.description}</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap text-right font-medium text-red-500">{formatCurrency(expense.amount)}</td>
+                    <td className="px-4 py-3 whitespace-nowrap text-center">
+                      <button 
+                        onClick={() => deleteExpense(expense._id)}
+                        className="p-2 text-red-500 hover:bg-red-500/10 rounded transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

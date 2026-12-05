@@ -67,12 +67,12 @@ export const useBookingStore = create((set) => ({
     }
   },
 
-  applyDiscount: async (id, discountType, discountValue) => {
+  applyDiscount: async (id, discountType, discountValue, sendEmail = true) => {
     try {
       const response = await fetch(`${API_URL}/${id}/discount`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ discountType, discountValue }),
+        body: JSON.stringify({ discountType, discountValue, sendEmail }),
       });
       const data = await response.json();
       if (response.ok) {

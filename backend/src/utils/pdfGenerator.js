@@ -721,6 +721,27 @@ export const generateQuotationPDF = (quote) => {
   });
 };
 
+/**
+ * Resolve the live paid amount for an Event so PDFs always reflect updated payments.
+ * Prefers `event.paidAmount` (maintained by both paymentController and updateEvent),
+ * falling back to completed installment records or the version snapshot when needed.
+ */
+const resolveLivePaidAmount = (event, targetVersion = null) => {
+  const payments = Array.isArray(event?.payments) ? event.payments : [];
+  const completedPaymentsSum = payments
+    .filter((p) => !p.status || p.status === 'Completed')
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const directEventPaid = Number(event?.paidAmount || 0);
+  const liveEventPaid = directEventPaid > 0 ? directEventPaid : completedPaymentsSum;
+  if (liveEventPaid > 0) return liveEventPaid;
+  if (targetVersion && Number(targetVersion.paidAmount || 0) > 0) {
+    return Number(targetVersion.paidAmount || 0);
+  }
+  return 0;
+};
+
+const formatRs = (amount) => `Rs. ${(Number(amount) || 0).toLocaleString('en-IN')}/-`;
+
 export const generateEventInvoicePDF = (event) => {
   return new Promise((resolve, reject) => {
     try {
@@ -884,7 +905,7 @@ export const generateEventInvoicePDF = (event) => {
 
       // Totals
       const totalAmount = Number(event.netPayable || event.finalTotal || 0);
-      const paidAmount = Number(event.paidAmount || 0);
+      const paidAmount = resolveLivePaidAmount(event);
       const pendingAmount = Math.max(0, totalAmount - paidAmount);
       const discount = Number(event.discount || event.discountAmount || 0)
         || (Number(event.totalAmount || 0) > totalAmount ? Number(event.totalAmount) - totalAmount : 0);
@@ -893,27 +914,27 @@ export const generateEventInvoicePDF = (event) => {
         const grossTotal = Number(event.totalAmount) >= totalAmount ? Number(event.totalAmount) : (totalAmount + discount);
         doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
            .text('Gross Total:', doc.page.width - 250, currentY);
-        doc.text(`Rs. ${grossTotal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+        doc.text(formatRs(grossTotal), doc.page.width - 150, currentY, { align: 'right', width: 100 });
         currentY += 20;
 
         doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
            .text('Discount:', doc.page.width - 250, currentY);
-        doc.text(`- Rs. ${discount}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+        doc.text(`- ${formatRs(discount)}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
         currentY += 20;
       }
 
       doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
          .text('Final Total:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${totalAmount}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+      doc.text(formatRs(totalAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
       currentY += 20;
 
       doc.text('Paid Amount:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${paidAmount}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+      doc.text(formatRs(paidAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
       currentY += 20;
 
       doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons')
          .text('Pending Amount:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${pendingAmount}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+      doc.text(formatRs(pendingAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
 
 
       // --- PAGE N-1: TERMS & CONDITIONS ---
@@ -1143,7 +1164,7 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
 
       // Top logo
       try {
-        doc.image(logoPath, 50, 40, { width: 90, height: 90 });
+        doc.image(logoPath, 50, 38, { width: 88, height: 88 });
       } catch (err) {
         console.error('Error drawing header logo image:', err);
       }
@@ -1154,15 +1175,17 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         : `${eventNameUpper} QUOTATION (Q ${versionTag})`;
 
       doc.fillColor(COLOR_GOLD)
-         .fontSize(12)
+         .fontSize(11)
          .font('TheSeasons')
-         .text('Premium', doc.page.width - 320, 45, { align: 'right', width: 270 });
+         .text('Premium', doc.page.width - 390, 40, { align: 'right', width: 340 });
 
-      doc.fontSize(22)
-         .font('TheSeasons')
-         .text(headerTitle, doc.page.width - 350, 60, { align: 'right', width: 300 });
+      const titleWidth = 340;
+      const titleX = doc.page.width - 50 - titleWidth;
+      doc.font('TheSeasons').fontSize(18);
+      const headerTitleHeight = doc.heightOfString(headerTitle, { width: titleWidth, lineGap: 2 });
+      doc.text(headerTitle, titleX, 55, { align: 'right', width: titleWidth, lineGap: 2 });
 
-      const quoteCreatedDate = targetVersion.createdAt 
+      const quoteCreatedDate = targetVersion.createdAt
         ? new Date(targetVersion.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-')
         : (event.createdAt ? new Date(event.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-') : new Date().toLocaleDateString('en-GB').replace(/\//g, '-'));
 
@@ -1181,14 +1204,17 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         }
       }
 
+      const headerDateY = 55 + headerTitleHeight + 6;
       doc.fontSize(9)
          .font('Montserrat')
-         .text(`Quotation Date : ${quoteCreatedDate}`, doc.page.width - 320, 88, { align: 'right', width: 270 });
+         .fillColor(COLOR_GRAY)
+         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, doc.page.width - 320, headerDateY, { align: 'right', width: 270 });
 
-      doc.moveTo(50, 115).lineTo(doc.page.width - 50, 115).lineWidth(0.5).stroke(COLOR_GOLD);
+      const headerDividerY = Math.max(134, headerDateY + 18);
+      doc.moveTo(50, headerDividerY).lineTo(doc.page.width - 50, headerDividerY).lineWidth(0.5).stroke(COLOR_GOLD);
 
       // Subtitle
-      doc.y = 135;
+      const subtitleY = headerDividerY + 14;
       const subTitle = isAgreement
         ? 'FINALIZED SHOOT AGREEMENT'
         : `CUSTOM QUOTATION PROPOSAL (VERSION ${versionTag})`;
@@ -1196,148 +1222,235 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       doc.fillColor(COLOR_GOLD)
          .fontSize(9)
          .font('Montserrat')
-         .text(subTitle, 50, doc.y, { characterSpacing: 0.5 });
+         .text(subTitle, 50, subtitleY, { characterSpacing: 0.5 });
 
       const rightDocNum = isAgreement ? `Agreement #: Agreement ${versionTag}` : `Quotation #: Quotation ${versionTag}`;
       doc.fillColor(COLOR_GOLD)
          .fontSize(9)
          .font('Montserrat')
-         .text(rightDocNum, doc.page.width - 250, doc.y, { align: 'right', width: 200 });
-
-      doc.moveDown(1.5);
+         .text(rightDocNum, doc.page.width - 250, subtitleY, { align: 'right', width: 200 });
 
       // Client & Event Details Cards
-      const coordsY = doc.y;
+      const coordsY = subtitleY + 20;
+      const cardWidth = 238;
+      const cardGap = 19;
+      const rightCardX = 50 + cardWidth + cardGap;
+
+      doc.font('Montserrat').fontSize(8.5);
+      const clientTextW = cardWidth - 28;
+      const evLineHeight = doc.heightOfString(`Event: ${event.eventName || 'N/A'}`, { width: clientTextW });
+      const locLineHeight = doc.heightOfString(`Location: ${event.location || 'Studio / On-Location'}`, { width: clientTextW });
+      const cardsHeight = Math.max(84, 52 + evLineHeight + locLineHeight);
 
       // Client Card
-      doc.rect(50, coordsY, 235, 80)
+      doc.rect(50, coordsY, cardWidth, cardsHeight)
          .fill(COLOR_LIGHT_GRAY)
-         .rect(50, coordsY, 235, 80)
+         .rect(50, coordsY, cardWidth, cardsHeight)
          .lineWidth(0.5)
-         .stroke(COLOR_CHARCOAL);
+         .stroke(COLOR_GOLD);
 
       doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
+         .fontSize(8.5)
          .font('Montserrat')
-         .text('CLIENT DETAILS', 65, coordsY + 12);
+         .text('CLIENT DETAILS', 64, coordsY + 11);
 
-      doc.fillColor(COLOR_WHITE)
-         .fontSize(9)
-         .font('Montserrat')
-         .text(`Name: ${event.customerName || 'Client'}`, 65, coordsY + 28);
-      doc.text(`Email: ${event.email || 'N/A'}`, 65, coordsY + 44);
-      doc.text(`Phone: ${event.phone || 'N/A'}`, 65, coordsY + 60);
+      doc.fillColor(COLOR_GRAY).fontSize(8.5).text('Name: ', 64, coordsY + 28, { continued: true })
+         .fillColor(COLOR_WHITE).text(event.customerName || 'Client', { width: clientTextW - 35 });
+      doc.fillColor(COLOR_GRAY).text('Email: ', 64, coordsY + 45, { continued: true })
+         .fillColor(COLOR_WHITE).text(event.email || 'N/A', { width: clientTextW - 35 });
+      doc.fillColor(COLOR_GRAY).text('Phone: ', 64, coordsY + 62, { continued: true })
+         .fillColor(COLOR_WHITE).text(event.phone || 'N/A', { width: clientTextW - 35 });
 
       // Event Card
-      doc.rect(doc.page.width - 285, coordsY, 235, 80)
+      doc.rect(rightCardX, coordsY, cardWidth, cardsHeight)
          .fill(COLOR_LIGHT_GRAY)
-         .rect(doc.page.width - 285, coordsY, 235, 80)
+         .rect(rightCardX, coordsY, cardWidth, cardsHeight)
          .lineWidth(0.5)
-         .stroke(COLOR_CHARCOAL);
+         .stroke(COLOR_GOLD);
 
       doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
+         .fontSize(8.5)
          .font('Montserrat')
-         .text('EVENT DETAILS', doc.page.width - 270, coordsY + 12);
+         .text('EVENT DETAILS', rightCardX + 14, coordsY + 11);
 
-      doc.fillColor(COLOR_WHITE)
-         .fontSize(9)
-         .font('Montserrat')
-         .text(`Event: ${event.eventName || 'N/A'}`, doc.page.width - 270, coordsY + 28);
-      doc.text(`Date: ${shootDateDisplay}`, doc.page.width - 270, coordsY + 44);
-      doc.text(`Location: ${event.location || 'Studio / On-Location'}`, doc.page.width - 270, coordsY + 60);
+      let evCursorY = coordsY + 28;
+      doc.fillColor(COLOR_GRAY).fontSize(8.5).text('Event: ', rightCardX + 14, evCursorY, { continued: true })
+         .fillColor(COLOR_WHITE).text(event.eventName || 'N/A', { width: clientTextW - 36 });
+      evCursorY += evLineHeight + 4;
+      doc.fillColor(COLOR_GRAY).text('Date: ', rightCardX + 14, evCursorY, { continued: true })
+         .fillColor(COLOR_WHITE).text(shootDateDisplay);
+      evCursorY += 16;
+      doc.fillColor(COLOR_GRAY).text('Location: ', rightCardX + 14, evCursorY, { continued: true })
+         .fillColor(COLOR_WHITE).text(event.location || 'Studio / On-Location', { width: clientTextW - 48 });
 
-      let currentY = coordsY + 100;
+      let currentY = coordsY + cardsHeight + 20;
 
-      const checkPageBreak = (neededHeight) => {
-        if (currentY + neededHeight > doc.page.height - 70) {
+      // Itemised Service Breakdown Table
+      doc.fillColor(COLOR_GOLD).fontSize(10).font('Montserrat').text('ITEMISED SERVICE BREAKDOWN', 50, currentY);
+      currentY += 16;
+
+      let tableSegmentStartY = currentY;
+      const drawTableHeader = (yPos) => {
+        doc.rect(50, yPos, 495, 22).fill(COLOR_LIGHT_GRAY);
+        doc.moveTo(50, yPos).lineTo(545, yPos).lineWidth(0.5).stroke(COLOR_GOLD);
+        doc.moveTo(50, yPos + 22).lineTo(545, yPos + 22).lineWidth(0.5).stroke(COLOR_GOLD);
+        doc.fillColor(COLOR_GOLD)
+           .fontSize(8)
+           .font('Montserrat')
+           .text('EVENT / SERVICE DESCRIPTION', 62, yPos + 7)
+           .text('TOTAL COST', 445, yPos + 7, { width: 88, align: 'right' });
+        return yPos + 22;
+      };
+
+      const closeTableSegment = (bottomY) => {
+        doc.moveTo(50, tableSegmentStartY).lineTo(50, bottomY).lineWidth(0.5).stroke(COLOR_GOLD);
+        doc.moveTo(545, tableSegmentStartY).lineTo(545, bottomY).lineWidth(0.5).stroke(COLOR_GOLD);
+        doc.moveTo(50, bottomY).lineTo(545, bottomY).lineWidth(0.5).stroke(COLOR_GOLD);
+      };
+
+      const ensureTableSpace = (neededHeight) => {
+        if (currentY + neededHeight > doc.page.height - 80) {
+          closeTableSegment(currentY);
+          doc.addPage();
+          currentY = 50;
+          tableSegmentStartY = currentY;
+          currentY = drawTableHeader(currentY);
+        }
+      };
+
+      currentY = drawTableHeader(currentY);
+
+      const subEvents = targetVersion.subEventList || [];
+      if (subEvents.length > 0) {
+        subEvents.forEach((se) => {
+          ensureTableSpace(24);
+          doc.rect(50, currentY, 495, 20).fill('#181818');
+          doc.fillColor(COLOR_GOLD)
+             .fontSize(8.5)
+             .font('Montserrat')
+             .text(String(se.name || 'Sub-Event').toUpperCase(), 62, currentY + 6, { width: 470 });
+          currentY += 20;
+
+          if (se.services && se.services.length > 0) {
+            se.services.forEach((s) => {
+              const qty = Number(s.quantity) > 1 ? ` (Qty: ${s.quantity})` : '';
+              const label = `• ${s.name}${qty}`;
+              doc.font('Montserrat').fontSize(8.5);
+              const textH = doc.heightOfString(label, { width: 365 });
+              const rowH = Math.max(20, textH + 10);
+              ensureTableSpace(rowH);
+
+              doc.moveTo(50, currentY).lineTo(545, currentY).lineWidth(0.4).stroke(COLOR_CHARCOAL);
+              doc.fillColor(COLOR_WHITE)
+                 .fontSize(8.5)
+                 .font('Montserrat')
+                 .text(label, 68, currentY + 5, { width: 365 });
+              const lineTotal = Number(s.price || 0) * (Number(s.quantity) || 1);
+              doc.fillColor(COLOR_WHITE)
+                 .text(formatRs(lineTotal), 445, currentY + 5, { align: 'right', width: 88 });
+              currentY += rowH;
+            });
+          } else {
+            ensureTableSpace(20);
+            doc.moveTo(50, currentY).lineTo(545, currentY).lineWidth(0.4).stroke(COLOR_CHARCOAL);
+            doc.fillColor(COLOR_GRAY).fontSize(8).font('Montserrat')
+               .text('• Full Coverage & Package Services Included', 68, currentY + 6, { width: 365 });
+            doc.fillColor(COLOR_GRAY).text('Included', 445, currentY + 6, { align: 'right', width: 88 });
+            currentY += 20;
+          }
+        });
+      } else {
+        ensureTableSpace(24);
+        doc.fillColor(COLOR_WHITE).fontSize(8.5).font('Montserrat')
+           .text('Standard Photography & Videography Coverage', 62, currentY + 7, { width: 365 });
+        doc.text(formatRs(targetVersion.totalAmount || 0), 445, currentY + 7, { align: 'right', width: 88 });
+        currentY += 24;
+      }
+
+      // Album details if enabled
+      if (targetVersion.album?.enabled) {
+        const alb = targetVersion.album;
+        const albCost = Number(alb.sheets || 0) * Number(alb.pricePerSheet || 500) * Math.max(1, Number(alb.numberOfAlbums || 1));
+        const albLabel = `Luxury Print Album: ${alb.numberOfAlbums || 1} Album(s) - ${alb.sheets || 0} Sheets (@ Rs. ${alb.pricePerSheet || 500}/sheet)`;
+        doc.font('Montserrat').fontSize(8.5);
+        const albH = Math.max(22, doc.heightOfString(albLabel, { width: 365 }) + 10);
+        ensureTableSpace(albH);
+        doc.moveTo(50, currentY).lineTo(545, currentY).lineWidth(0.4).stroke(COLOR_CHARCOAL);
+        doc.fillColor(COLOR_GOLD).text(albLabel, 62, currentY + 6, { width: 365 });
+        doc.text(formatRs(albCost), 445, currentY + 6, { align: 'right', width: 88 });
+        currentY += albH;
+      }
+
+      // Add-ons
+      if (targetVersion.addOns && targetVersion.addOns.length > 0) {
+        ensureTableSpace(22);
+        doc.rect(50, currentY, 495, 20).fill('#181818');
+        doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat').text('ADD-ONS & EXTRAS', 62, currentY + 6);
+        currentY += 20;
+        targetVersion.addOns.forEach((a) => {
+          doc.font('Montserrat').fontSize(8.5);
+          const addOnLabel = `• ${a.name}`;
+          const rowH = Math.max(20, doc.heightOfString(addOnLabel, { width: 365 }) + 10);
+          ensureTableSpace(rowH);
+          doc.moveTo(50, currentY).lineTo(545, currentY).lineWidth(0.4).stroke(COLOR_CHARCOAL);
+          doc.fillColor(COLOR_WHITE).text(addOnLabel, 68, currentY + 5, { width: 365 });
+          doc.text(formatRs(a.price || 0), 445, currentY + 5, { align: 'right', width: 88 });
+          currentY += rowH;
+        });
+      }
+
+      closeTableSegment(currentY);
+      currentY += 16;
+
+      const checkSectionBreak = (neededHeight) => {
+        if (currentY + neededHeight > doc.page.height - 65) {
           doc.addPage();
           currentY = 50;
         }
       };
 
-      // Services Rendered
-      checkPageBreak(40);
-      doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('SERVICES RENDERED', 50, currentY);
-      currentY += 25;
-
-      const subEvents = targetVersion.subEventList || [];
-      if (subEvents.length > 0) {
-        subEvents.forEach((se) => {
-          checkPageBreak(30);
-          doc.fillColor(COLOR_GOLD).fontSize(11).font('Montserrat').text(se.name.toUpperCase(), 50, currentY);
-          currentY += 18;
-
-          if (se.services && se.services.length > 0) {
-            se.services.forEach((s) => {
-              checkPageBreak(18);
-              const qty = Number(s.quantity) > 1 ? ` (x${s.quantity})` : '';
-              doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(`• ${s.name}${qty}`, 65, currentY);
-              const lineTotal = Number(s.price || 0) * (Number(s.quantity) || 1);
-              doc.text(`Rs. ${lineTotal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-              currentY += 18;
-            });
-          }
-          currentY += 8;
-        });
-      } else {
-        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text('Standard Photography & Videography Coverage', 65, currentY);
-        currentY += 20;
-      }
-
-      // Album details if enabled
-      if (targetVersion.album?.enabled) {
-        checkPageBreak(30);
-        currentY += 5;
-        doc.fillColor(COLOR_GOLD).fontSize(11).font('Montserrat').text('PHOTO ALBUM', 50, currentY);
-        currentY += 18;
-        const alb = targetVersion.album;
-        const albCost = (Number(alb.sheets || 0) * Number(alb.pricePerSheet || 500) * Math.max(1, Number(alb.numberOfAlbums || 1)));
-        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat')
-           .text(`• ${alb.numberOfAlbums || 1} Album(s) - ${alb.sheets || 0} Sheets (@ Rs. ${alb.pricePerSheet || 500}/sheet)`, 65, currentY);
-        doc.text(`Rs. ${albCost}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-        currentY += 20;
-      }
-
-      // Add-ons
-      if (targetVersion.addOns && targetVersion.addOns.length > 0) {
-        checkPageBreak(30);
-        currentY += 5;
-        doc.fillColor(COLOR_GOLD).fontSize(11).font('Montserrat').text('ADD-ONS & EXTRAS', 50, currentY);
-        currentY += 18;
-        targetVersion.addOns.forEach((a) => {
-          checkPageBreak(18);
-          doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(`• ${a.name}`, 65, currentY);
-          doc.text(`Rs. ${a.price || 0}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-          currentY += 18;
-        });
-        currentY += 8;
-      }
-
       // Deliverables
       const deliverables = targetVersion.deliverables || [];
       if (deliverables.length > 0) {
-        checkPageBreak(30 + deliverables.length * 16);
-        currentY += 10;
-        doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons').text('DELIVERABLES', 50, currentY);
-        currentY += 18;
-        deliverables.forEach((item) => {
-          doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(`• ${typeof item === 'string' ? item : item.name}`, 65, currentY);
-          currentY += 16;
+        const delivTexts = deliverables.map((item) => `• ${typeof item === 'string' ? item : item.name}`);
+        doc.font('Montserrat').fontSize(8.5);
+        const delivContentH = delivTexts.reduce((h, txt) => h + doc.heightOfString(txt, { width: 455 }) + 5, 0);
+        const boxH = 28 + delivContentH;
+        checkSectionBreak(boxH + 10);
+
+        doc.rect(50, currentY, 495, boxH).fill(COLOR_LIGHT_GRAY)
+           .rect(50, currentY, 495, boxH).lineWidth(0.5).stroke(COLOR_CHARCOAL);
+        doc.fillColor(COLOR_GOLD).fontSize(9.5).font('Montserrat').text('DELIVERABLES:', 64, currentY + 10);
+        let itemY = currentY + 26;
+        doc.fontSize(8.5).fillColor(COLOR_WHITE);
+        delivTexts.forEach((txt) => {
+          const lineH = doc.heightOfString(txt, { width: 455 });
+          doc.text(txt, 68, itemY, { width: 455 });
+          itemY += lineH + 5;
         });
+        currentY += boxH + 12;
       }
 
       // Complimentaries
       const complimentaries = targetVersion.complimentries || [];
       if (complimentaries.length > 0) {
-        checkPageBreak(30 + complimentaries.length * 16);
-        currentY += 10;
-        doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons').text('COMPLIMENTARIES', 50, currentY);
-        currentY += 18;
-        complimentaries.forEach((item) => {
-          doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(`• ${typeof item === 'string' ? item : item.name}`, 65, currentY);
-          currentY += 16;
+        const compTexts = complimentaries.map((item) => `• ${typeof item === 'string' ? item : item.name}`);
+        doc.font('Montserrat').fontSize(8.5);
+        const compContentH = compTexts.reduce((h, txt) => h + doc.heightOfString(txt, { width: 455 }) + 5, 0);
+        const boxH = 28 + compContentH;
+        checkSectionBreak(boxH + 10);
+
+        doc.rect(50, currentY, 495, boxH).fill(COLOR_LIGHT_GRAY)
+           .rect(50, currentY, 495, boxH).lineWidth(0.5).stroke(COLOR_CHARCOAL);
+        doc.fillColor(COLOR_GOLD).fontSize(9.5).font('Montserrat').text('COMPLIMENTARY GIFTS:', 64, currentY + 10);
+        let itemY = currentY + 26;
+        doc.fontSize(8.5).fillColor(COLOR_WHITE);
+        compTexts.forEach((txt) => {
+          const lineH = doc.heightOfString(txt, { width: 455 });
+          doc.text(txt, 68, itemY, { width: 455 });
+          itemY += lineH + 5;
         });
+        currentY += boxH + 12;
       }
 
       // Album Note
@@ -1348,51 +1461,52 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         (Array.isArray(targetVersion.deliverables) && targetVersion.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
       );
 
-      checkPageBreak(25);
-      currentY += 8;
+      checkSectionBreak(28);
       doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
       if (hasEventAlbumAdded) {
         doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 50, currentY, { width: 495 });
       } else {
         doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
       }
-      currentY += 16;
+      currentY += 18;
 
-      // Financials Divider & Totals
-      checkPageBreak(120);
-      currentY += 15;
-      doc.moveTo(50, currentY).lineTo(doc.page.width - 50, currentY).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-      currentY += 15;
-
+      // Financial Summary Box (Always uses live payments!)
       const totalGross = Number(targetVersion.totalAmount || 0);
       const discountVal = Number(targetVersion.discount || 0);
       const finalNet = Math.max(0, totalGross - discountVal);
-      const paidVal = Number(targetVersion.paidAmount !== undefined ? targetVersion.paidAmount : (event.paidAmount || 0));
+      const paidVal = resolveLivePaidAmount(event, targetVersion);
       const pendingVal = Math.max(0, finalNet - paidVal);
 
-      if (discountVal > 0) {
-        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text('Gross Total:', doc.page.width - 250, currentY);
-        doc.text(`Rs. ${totalGross}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-        currentY += 18;
+      const summaryBoxHeight = discountVal > 0 ? 124 : 88;
+      checkSectionBreak(summaryBoxHeight + 16);
 
+      doc.rect(50, currentY, 495, summaryBoxHeight).fill(COLOR_LIGHT_GRAY)
+         .rect(50, currentY, 495, summaryBoxHeight).lineWidth(0.7).stroke(COLOR_GOLD);
+
+      let finRowY = currentY + 12;
+      const drawSummaryRow = (label, value, color = COLOR_WHITE, fontSize = 9.5, fontName = 'Montserrat') => {
+        doc.fillColor(color).fontSize(fontSize).font(fontName).text(label, 68, finRowY);
+        doc.text(value, 360, finRowY, { align: 'right', width: 168 });
+      };
+
+      if (discountVal > 0) {
+        drawSummaryRow('Gross Total:', formatRs(totalGross), COLOR_GRAY, 9);
+        finRowY += 18;
         const discountLabel = targetVersion.discountType === 'percentage' && targetVersion.discountPercentage > 0
           ? `Discount (${targetVersion.discountPercentage}%):`
           : 'Discount:';
-        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(discountLabel, doc.page.width - 250, currentY);
-        doc.text(`- Rs. ${discountVal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-        currentY += 18;
+        drawSummaryRow(discountLabel, `- ${formatRs(discountVal)}`, '#22c55e', 9);
+        finRowY += 18;
       }
 
-      doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat').text('Final Total:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${finalNet}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-      currentY += 20;
+      drawSummaryRow('Final Total:', formatRs(finalNet), COLOR_WHITE, 9.5);
+      finRowY += 19;
 
-      doc.text('Paid Amount:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${paidVal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-      currentY += 20;
+      drawSummaryRow('Paid Amount:', formatRs(paidVal), '#22c55e', 9.5);
+      finRowY += 20;
 
-      doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons').text('Pending Amount:', doc.page.width - 250, currentY);
-      doc.text(`Rs. ${pendingVal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
+      doc.moveTo(68, finRowY - 5).lineTo(528, finRowY - 5).lineWidth(0.4).stroke(COLOR_CHARCOAL);
+      drawSummaryRow('Pending Amount:', formatRs(pendingVal), COLOR_GOLD, 12, 'TheSeasons');
 
       // --- PAGE 3: TERMS & APPROACH ---
       doc.addPage();
