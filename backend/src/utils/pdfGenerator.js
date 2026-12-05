@@ -1216,14 +1216,9 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       doc.fontSize(8.5)
          .font('Montserrat')
          .fillColor(COLOR_GRAY)
-         .text(`${isAgreement ? 'Agreement' : 'Quotation'} ID : ${docUniqueId}`, headerBlockX, 98, { align: 'right', width: headerBlockW });
+         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, headerBlockX, 99, { align: 'right', width: headerBlockW });
 
-      doc.fontSize(8.5)
-         .font('Montserrat')
-         .fillColor(COLOR_GRAY)
-         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, headerBlockX, 112, { align: 'right', width: headerBlockW });
-
-      const headerDividerY = 136;
+      const headerDividerY = 134;
       doc.moveTo(50, headerDividerY).lineTo(doc.page.width - 50, headerDividerY).lineWidth(0.5).stroke(COLOR_GOLD);
 
       // Subtitle strip
