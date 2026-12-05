@@ -6,6 +6,49 @@ import { generatePaymentReceiptPDF } from '../utils/pdfGenerator.js';
 import { notifyPaymentReceived } from '../services/whatsappService.js';
 import { sendPaymentReceiptEmail } from '../utils/mailer.js';
 
+const recalculateEventPaymentBalances = (event) => {
+  const completedPayments = (event.payments || []).filter(p => p.status === 'Completed');
+  const totalPaid = completedPayments.length > 0
+    ? completedPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    : Number(event.paidAmount || 0);
+
+  const discount = Number(event.discount || event.discountAmount || 0);
+  let grossTotal = Number(event.totalAmount || 0);
+  const currentFinal = Number(event.finalTotal || 0);
+  if (grossTotal <= 0 && currentFinal > 0) {
+    grossTotal = currentFinal + discount;
+  }
+  const netPayable = Math.max(0, grossTotal - discount);
+  const pendingAmount = Math.max(0, netPayable - totalPaid);
+
+  let paymentStatus = 'Unpaid';
+  if (totalPaid >= netPayable && netPayable > 0) {
+    paymentStatus = 'Fully Paid';
+  } else if (totalPaid > 0) {
+    paymentStatus = 'Partially Paid';
+  }
+
+  event.totalAmount = grossTotal;
+  event.finalTotal = netPayable;
+  event.discount = discount;
+  event.discountAmount = discount;
+  event.netPayable = netPayable;
+  event.paidAmount = totalPaid;
+  event.pendingAmount = pendingAmount;
+  event.paymentStatus = paymentStatus;
+
+  if (Array.isArray(event.versions) && event.versions.length > 0) {
+    const activeVer = event.versions.find(v => v.versionNumber === (event.activeVersionNumber || 1))
+      || event.versions[event.versions.length - 1];
+    if (activeVer) {
+      activeVer.paidAmount = totalPaid;
+      activeVer.pendingAmount = pendingAmount;
+    }
+  }
+
+  return { grossTotal, discount, netPayable, totalPaid, pendingAmount, paymentStatus };
+};
+
 /**
  * 1. Record a new payment installment for an Event
  * @route POST /api/events/:id/payments
@@ -130,30 +173,7 @@ export const addEventPayment = async (req, res) => {
     event.payments.push(paymentInstallment);
 
     // 7. Atomic Recalculation Engine
-    const completedPayments = event.payments.filter(p => p.status === 'Completed');
-    const totalPaid = completedPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-    const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
-    const discount = Number(event.discount || event.discountAmount || 0);
-    const netPayable = Math.max(0, grossTotal - discount);
-    const pendingAmount = Math.max(0, netPayable - totalPaid);
-
-    let paymentStatus = 'Unpaid';
-    if (totalPaid >= netPayable && netPayable > 0) {
-      paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-      paymentStatus = 'Partially Paid';
-    }
-
-    // Synchronize parent fields
-    event.totalAmount = grossTotal;
-    event.finalTotal = grossTotal;
-    event.discount = discount;
-    event.discountAmount = discount;
-    event.netPayable = netPayable;
-    event.paidAmount = totalPaid;
-    event.pendingAmount = pendingAmount;
-    event.paymentStatus = paymentStatus;
+    const { pendingAmount } = recalculateEventPaymentBalances(event);
 
     // 8. Audit Trail Follow-up Entry
     const upiDetails = paymentType === 'UPI'
@@ -226,8 +246,12 @@ export const getEventPayments = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Event not found' });
     }
 
-    const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
     const discount = Number(event.discount || event.discountAmount || 0);
+    let grossTotal = Number(event.totalAmount || 0);
+    const currentFinal = Number(event.finalTotal || 0);
+    if (grossTotal <= 0 && currentFinal > 0) {
+      grossTotal = currentFinal + discount;
+    }
     const netPayable = Math.max(0, grossTotal - discount);
     const paidAmount = Number(event.paidAmount || 0);
     const pendingAmount = Math.max(0, netPayable - paidAmount);
@@ -377,24 +401,7 @@ export const updateEventPayment = async (req, res) => {
     if (status !== undefined) targetPayment.status = status;
 
     // 4. Atomic Recalculation Engine
-    const completedPayments = event.payments.filter(p => p.status === 'Completed');
-    const totalPaid = completedPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-    const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
-    const discount = Number(event.discount || event.discountAmount || 0);
-    const netPayable = Math.max(0, grossTotal - discount);
-    const pendingAmount = Math.max(0, netPayable - totalPaid);
-
-    let paymentStatus = 'Unpaid';
-    if (totalPaid >= netPayable && netPayable > 0) {
-      paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-      paymentStatus = 'Partially Paid';
-    }
-
-    event.paidAmount = totalPaid;
-    event.pendingAmount = pendingAmount;
-    event.paymentStatus = paymentStatus;
+    const { pendingAmount } = recalculateEventPaymentBalances(event);
 
     if (!Array.isArray(event.followUps)) event.followUps = [];
     event.followUps.push({
@@ -462,24 +469,7 @@ export const deleteEventPayment = async (req, res) => {
     event.payments.splice(paymentIndex, 1);
 
     // Recalculate
-    const completedPayments = event.payments.filter(p => p.status === 'Completed');
-    const totalPaid = completedPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-
-    const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
-    const discount = Number(event.discount || event.discountAmount || 0);
-    const netPayable = Math.max(0, grossTotal - discount);
-    const pendingAmount = Math.max(0, netPayable - totalPaid);
-
-    let paymentStatus = 'Unpaid';
-    if (totalPaid >= netPayable && netPayable > 0) {
-      paymentStatus = 'Fully Paid';
-    } else if (totalPaid > 0) {
-      paymentStatus = 'Partially Paid';
-    }
-
-    event.paidAmount = totalPaid;
-    event.pendingAmount = pendingAmount;
-    event.paymentStatus = paymentStatus;
+    const { pendingAmount } = recalculateEventPaymentBalances(event);
 
     if (!Array.isArray(event.followUps)) event.followUps = [];
     event.followUps.push({

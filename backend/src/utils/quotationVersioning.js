@@ -82,13 +82,21 @@ export const calculateVersionFinancials = (versionData, existingPaidAmount = 0) 
     : (itemizedTotal > 0 ? itemizedTotal : 0);
 
   // 6. Discount calculation
-  let discount = Number(versionData.discount || versionData.discountAmount || 0);
-  let discountPercentage = Number(versionData.discountPercentage || 0);
+  let discount = Math.max(0, Number(versionData.discount || versionData.discountAmount || 0));
+  let discountPercentage = Math.max(0, Number(versionData.discountPercentage || 0));
+  const discountType = versionData.discountType
+    || (discountPercentage > 0 && discount === 0 ? 'percentage' : 'amount');
 
-  if (discountPercentage > 0 && discount === 0 && totalAmount > 0) {
+  if (discountType === 'percentage' && discountPercentage > 0 && totalAmount > 0) {
+    discount = Math.round(totalAmount * (discountPercentage / 100));
+  } else if (discountPercentage > 0 && discount === 0 && totalAmount > 0) {
     discount = Math.round(totalAmount * (discountPercentage / 100));
   } else if (discount > 0 && totalAmount > 0 && discountPercentage === 0) {
     discountPercentage = Math.round((discount / totalAmount) * 100 * 100) / 100;
+  }
+
+  if (totalAmount > 0 && discount > totalAmount) {
+    discount = totalAmount;
   }
 
   // 7. Net total after discount
@@ -105,6 +113,7 @@ export const calculateVersionFinancials = (versionData, existingPaidAmount = 0) 
     addOns,
     album,
     totalAmount,
+    discountType,
     discount,
     discountPercentage,
     netTotal,
@@ -121,17 +130,24 @@ export const ensureEventVersions = async (event) => {
   let modified = false;
 
   if (!event.versions || event.versions.length === 0) {
-    const rawFinalTotal = Number(event.finalTotal || event.totalAmount || 0);
     const rawDiscount = Number(event.discountAmount || event.discount || 0);
     const rawPaid = Number(event.paidAmount || 0);
+    const explicitGross = Number(event.totalAmount || 0);
+    const explicitFinal = Number(event.finalTotal || event.netPayable || 0);
+
+    // Avoid double-adding discount if explicit totalAmount already reflects gross (> finalTotal)
+    const baseGross = explicitGross > explicitFinal
+      ? explicitGross
+      : (explicitFinal > 0 ? explicitFinal + rawDiscount : explicitGross);
 
     const financials = calculateVersionFinancials({
       subEventList: event.subEvents || [],
       deliverables: event.deliverables || [],
       complimentries: event.complimentaries || event.complimentries || [],
-      addOns: [],
-      album: { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
-      totalAmount: rawFinalTotal + rawDiscount,
+      addOns: event.addOns || [],
+      album: event.album || { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
+      totalAmount: baseGross,
+      discountType: event.discountType,
       discount: rawDiscount,
       discountPercentage: Number(event.discountPercentage || 0),
       paidAmount: rawPaid
@@ -151,6 +167,7 @@ export const ensureEventVersions = async (event) => {
       addOns: financials.addOns,
       album: financials.album,
       totalAmount: financials.totalAmount,
+      discountType: financials.discountType,
       discount: financials.discount,
       discountPercentage: financials.discountPercentage,
       paidAmount: financials.paidAmount,
@@ -161,6 +178,14 @@ export const ensureEventVersions = async (event) => {
     event.activeVersionNumber = 1;
     event.activeQuotationNumber = '1';
     event.agreementVersionNumber = null;
+    event.totalAmount = financials.totalAmount;
+    event.discountType = financials.discountType;
+    event.discount = financials.discount;
+    event.discountAmount = financials.discount;
+    event.discountPercentage = financials.discountPercentage;
+    event.finalTotal = financials.netTotal;
+    event.netPayable = financials.netTotal;
+    event.pendingAmount = financials.pendingAmount;
     modified = true;
   } else {
     // Ensure all items have valid sequential numbers
@@ -244,6 +269,7 @@ export const createNewVersion = async (event, versionPayload = {}) => {
     addOns: financials.addOns,
     album: financials.album,
     totalAmount: financials.totalAmount,
+    discountType: financials.discountType,
     discount: financials.discount,
     discountPercentage: financials.discountPercentage,
     paidAmount: financials.paidAmount,
@@ -267,6 +293,7 @@ export const createNewVersion = async (event, versionPayload = {}) => {
   // Overwrite parent event active fields so primary event record reflects the active quote / agreement
   event.finalTotal = financials.netTotal;
   event.totalAmount = financials.totalAmount;
+  event.discountType = financials.discountType;
   event.discount = financials.discount;
   event.discountAmount = financials.discount;
   event.discountPercentage = financials.discountPercentage;
@@ -351,6 +378,7 @@ export const restoreVersion = async (event, vNum) => {
   const targetNetTotal = Math.max(0, (targetVer.totalAmount || 0) - (targetVer.discount || 0));
   event.finalTotal = targetNetTotal;
   event.totalAmount = targetVer.totalAmount || targetNetTotal;
+  event.discountType = targetVer.discountType || (targetVer.discountPercentage > 0 && !(targetVer.discount > 0) ? 'percentage' : 'amount');
   event.discount = targetVer.discount || 0;
   event.discountAmount = targetVer.discount || 0;
   event.discountPercentage = targetVer.discountPercentage || 0;

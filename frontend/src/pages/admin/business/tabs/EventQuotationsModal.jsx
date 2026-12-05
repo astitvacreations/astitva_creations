@@ -14,12 +14,20 @@ import {
   Clock, 
   AlertCircle,
   Sparkles,
-  BookOpen
+  BookOpen,
+  Trash2
 } from 'lucide-react';
+import { useSettingStore } from '../../../../store/settingStore';
+import { usePricingStore } from '../../../../store/pricingStore';
+import { useToastStore } from '../../../../store/toastStore';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh, initialTab = 'history' }) {
+  const { settings, fetchSettings, updateSettings } = useSettingStore();
+  const { prices, fetchPrices } = usePricingStore();
+  const { addToast } = useToastStore();
+
   const [eventData, setEventData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState(initialTab || 'history'); // 'history' | 'new-revision' | 'audit'
@@ -32,6 +40,15 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
   const [revisionNote, setRevisionNote] = useState('');
   const [isAgreementRevision, setIsAgreementRevision] = useState(false);
   const [subEvents, setSubEvents] = useState([]);
+  const [subEventDurations, setSubEventDurations] = useState({});
+  const [selectedCategory, setSelectedCategory] = useState('WEDDING');
+  const [isAddingCategory, setIsAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+  const [isAddingSubEvent, setIsAddingSubEvent] = useState(false);
+  const [newSubEventName, setNewSubEventName] = useState('');
+  const [addingServiceForEvt, setAddingServiceForEvt] = useState(null);
+  const [newStandardServiceName, setNewStandardServiceName] = useState('');
+
   const [deliverables, setDeliverables] = useState([]);
   const [complimentaries, setComplimentaries] = useState([]);
   const [addOns, setAddOns] = useState([]);
@@ -44,11 +61,56 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
   const [discountType, setDiscountType] = useState('amount'); // 'amount' | 'percentage'
   const [discountValue, setDiscountValue] = useState(0);
 
+  const SERVICE_CATEGORIES = settings?.serviceCategories || {
+    'WEDDING': [
+      'WEDDING', 'ENGAGEMENT', 'HALDI', 'MEHENDI', 'SANGEET',
+      'PELLIKODUKU', 'PELLIKUTURU', 'GODUMRAI', 'RECEPTION',
+      'VRATHAM', 'COCKTAIL PARTY'
+    ],
+    'HALF SAREE': [
+      'HALF SAREE CEREMONY', 'HALDI', 'MEHENDI', 'RECEPTION'
+    ],
+    'BABY SHOOT': [
+      'PRE BABY SHOOT', 'POST BABY SHOOT', 'BABY SHOWER', 'FIRST BIRTHDAY'
+    ]
+  };
+
+  const STANDARD_SERVICES = settings?.standardServices || [
+    'Traditional Photography',
+    'Candid Photography',
+    'Traditional Videography',
+    'Cinematic Video',
+    'Drone',
+    'FPV Drone',
+    '360° VR Coverage'
+  ];
+
+  const getStandardPrice = (serviceName, duration = 'Half Day') => {
+    const item = prices.find(p => p.serviceName === serviceName && p.category === 'Event Coverage');
+    if (!item) {
+      const fallbacks = {
+        'Cinematic Video': { base: 14000, full: 26000 },
+        'Traditional Videography': { base: 13000, full: 22000 },
+        'Candid Photography': { base: 12500, full: 24000 },
+        'Traditional Photography': { base: 8000, full: 16000 },
+        'Drone': { base: 8000, full: 12000 },
+        'FPV Drone': { base: 8000, full: 12000 },
+        '360° VR Coverage': { base: 6000, full: 15000 }
+      };
+      const rate = fallbacks[serviceName];
+      if (!rate) return 0;
+      return duration === 'Full Day' ? rate.full : rate.base;
+    }
+    return duration === 'Full Day' ? (item.fullDayPrice || item.basePrice) : item.basePrice;
+  };
+
   useEffect(() => {
     if (isOpen && event?._id) {
       if (initialTab) setActiveTab(initialTab);
       loadEventDetails();
       loadPredefinedServices();
+      fetchSettings();
+      fetchPrices();
     }
   }, [isOpen, event?._id, initialTab]);
 
@@ -102,20 +164,39 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
         }))
       }));
 
+      let resolvedSubEvents = clonedSubEvents;
       // If clonedSubEvents is empty, fall back to top-level event subEvents if available
       if (clonedSubEvents.length === 0 && Array.isArray(ev.subEvents) && ev.subEvents.length > 0) {
-        setSubEvents(
-          ev.subEvents.map(se => ({
-            name: se.name,
-            services: (se.services || []).map(s => ({
-              name: s.name,
-              price: Number(s.price || 0),
-              quantity: 1
-            }))
+        resolvedSubEvents = ev.subEvents.map(se => ({
+          name: se.name,
+          services: (se.services || []).map(s => ({
+            name: s.name,
+            price: Number(s.price || 0),
+            quantity: 1
           }))
+        }));
+      }
+      setSubEvents(resolvedSubEvents);
+
+      // Infer initial duration per sub-event cleanly without changing existing saved prices
+      const inferredDurations = {};
+      resolvedSubEvents.forEach(se => {
+        const hasFullPrice = (se.services || []).some(s => {
+          const half = getStandardPrice(s.name, 'Half Day');
+          const full = getStandardPrice(s.name, 'Full Day');
+          return full > 0 && full !== half && Number(s.price) === full;
+        });
+        inferredDurations[se.name] = hasFullPrice || se.name?.toUpperCase() === 'WEDDING' ? 'Full Day' : 'Half Day';
+      });
+      setSubEventDurations(inferredDurations);
+
+      // Set primary category based on first sub-event if found in SERVICE_CATEGORIES
+      const firstSubName = resolvedSubEvents[0]?.name;
+      if (firstSubName) {
+        const foundCat = Object.keys(SERVICE_CATEGORIES).find(c =>
+          (SERVICE_CATEGORIES[c] || []).includes(firstSubName)
         );
-      } else {
-        setSubEvents(clonedSubEvents);
+        if (foundCat) setSelectedCategory(foundCat);
       }
 
       setDeliverables(
@@ -142,7 +223,9 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
         sheets: Number(activeVer.album?.sheets) || 30,
         pricePerSheet: Number(activeVer.album?.pricePerSheet) || 500
       });
-      if (activeVer.discountPercentage > 0) {
+      const resolvedDiscType = activeVer.discountType
+        || (activeVer.discountPercentage > 0 && !(activeVer.discount > 0) ? 'percentage' : 'amount');
+      if (resolvedDiscType === 'percentage' && activeVer.discountPercentage > 0) {
         setDiscountType('percentage');
         setDiscountValue(activeVer.discountPercentage);
       } else {
@@ -151,22 +234,33 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
       }
     } else {
       // Fallback from top-level event fields
-      setSubEvents(
-        (ev.subEvents || []).map(se => ({
-          name: se.name,
-          services: (se.services || []).map(s => ({
-            name: s.name,
-            price: Number(s.price || 0),
-            quantity: 1
-          }))
+      const fallbackSubEvents = (ev.subEvents || []).map(se => ({
+        name: se.name,
+        services: (se.services || []).map(s => ({
+          name: s.name,
+          price: Number(s.price || 0),
+          quantity: 1
         }))
-      );
+      }));
+      setSubEvents(fallbackSubEvents);
+      const inferredDurations = {};
+      fallbackSubEvents.forEach(se => {
+        inferredDurations[se.name] = se.name?.toUpperCase() === 'WEDDING' ? 'Full Day' : 'Half Day';
+      });
+      setSubEventDurations(inferredDurations);
       setDeliverables((ev.deliverables || []).map(d => ({ name: typeof d === 'string' ? d : d.name, price: 0 })));
       setComplimentaries((ev.complimentaries || []).map(c => ({ name: typeof c === 'string' ? c : c.name, price: 0 })));
       setAddOns([]);
       setAlbum({ enabled: false, numberOfAlbums: 1, sheets: 30, pricePerSheet: 500 });
-      setDiscountType('amount');
-      setDiscountValue(ev.discountAmount || 0);
+      const resolvedDiscType = ev.discountType
+        || (ev.discountPercentage > 0 && !(ev.discountAmount || ev.discount) ? 'percentage' : 'amount');
+      if (resolvedDiscType === 'percentage' && ev.discountPercentage > 0) {
+        setDiscountType('percentage');
+        setDiscountValue(ev.discountPercentage);
+      } else {
+        setDiscountType('amount');
+        setDiscountValue(ev.discountAmount || ev.discount || 0);
+      }
     }
 
     const hadAgreement = Boolean(ev.agreementVersionNumber);
@@ -349,6 +443,7 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
         complimentries: complimentaries,
         addOns,
         album,
+        discountType,
         discount: financials.discount,
         discountPercentage: financials.discountPercentage,
         isAgreement: Boolean(isAgreementRevision),
@@ -379,9 +474,215 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
     }
   };
 
-  // Sub-events editor handlers
-  const addSubEvent = () => {
-    setSubEvents([...subEvents, { name: 'Main Function', services: [] }]);
+  // Sub-events & customizable services handlers
+  const handleSaveCategory = async () => {
+    const trimmed = newCategoryName.trim().toUpperCase();
+    if (!trimmed) {
+      addToast('Please enter a valid category name', 'error');
+      return;
+    }
+    if (SERVICE_CATEGORIES[trimmed]) {
+      addToast('Category already exists', 'error');
+      return;
+    }
+    const updatedCategories = { ...SERVICE_CATEGORIES, [trimmed]: [] };
+    try {
+      await updateSettings({ ...settings, serviceCategories: updatedCategories });
+      addToast(`Category "${trimmed}" added successfully`, 'success');
+      setIsAddingCategory(false);
+      setNewCategoryName('');
+      setSelectedCategory(trimmed);
+    } catch (err) {
+      addToast('Failed to add category', 'error');
+    }
+  };
+
+  const handleRemoveCategory = async (catToRemove) => {
+    if (!window.confirm(`Are you sure you want to delete the category "${catToRemove}" and all its sub-events?`)) {
+      return;
+    }
+    const updatedCategories = { ...SERVICE_CATEGORIES };
+    delete updatedCategories[catToRemove];
+    try {
+      await updateSettings({ ...settings, serviceCategories: updatedCategories });
+      addToast(`Category "${catToRemove}" removed successfully`, 'success');
+      const nextCat = Object.keys(updatedCategories)[0] || '';
+      if (selectedCategory === catToRemove) setSelectedCategory(nextCat);
+      const removedEvts = SERVICE_CATEGORIES[catToRemove] || [];
+      setSubEvents(prev => prev.filter(se => !removedEvts.includes(se.name)));
+    } catch (err) {
+      addToast('Failed to remove category', 'error');
+    }
+  };
+
+  const handleSaveSubEvent = async () => {
+    const trimmed = newSubEventName.trim().toUpperCase();
+    if (!trimmed) {
+      addToast('Please enter a valid sub-event name', 'error');
+      return;
+    }
+    const currentList = SERVICE_CATEGORIES[selectedCategory] || [];
+    if (!currentList.includes(trimmed)) {
+      const updatedCategories = {
+        ...SERVICE_CATEGORIES,
+        [selectedCategory]: [...currentList, trimmed]
+      };
+      try {
+        await updateSettings({ ...settings, serviceCategories: updatedCategories });
+        addToast(`Sub-event "${trimmed}" added successfully`, 'success');
+      } catch (err) {
+        addToast('Failed to save sub-event to settings', 'error');
+      }
+    }
+    // Automatically select it for this quotation if not already selected
+    setSubEvents(prev => {
+      if (prev.some(se => se.name === trimmed)) return prev;
+      return [...prev, { name: trimmed, services: [] }];
+    });
+    setSubEventDurations(prev => ({
+      ...prev,
+      [trimmed]: prev[trimmed] || (trimmed === 'WEDDING' ? 'Full Day' : 'Half Day')
+    }));
+    setIsAddingSubEvent(false);
+    setNewSubEventName('');
+  };
+
+  const handleRemoveSubEventFromSettings = async (evtToRemove) => {
+    if (!window.confirm(`Are you sure you want to delete the sub-event "${evtToRemove}"?`)) {
+      return;
+    }
+    const currentList = SERVICE_CATEGORIES[selectedCategory] || [];
+    const updatedCategories = {
+      ...SERVICE_CATEGORIES,
+      [selectedCategory]: currentList.filter(e => e !== evtToRemove)
+    };
+    try {
+      await updateSettings({ ...settings, serviceCategories: updatedCategories });
+      addToast(`Sub-event "${evtToRemove}" removed successfully`, 'success');
+      setSubEvents(prev => prev.filter(se => se.name !== evtToRemove));
+    } catch (err) {
+      addToast('Failed to remove sub-event', 'error');
+    }
+  };
+
+  const handleToggleSubEventSelection = (evtName) => {
+    const exists = subEvents.some(se => se.name === evtName);
+    if (exists) {
+      setSubEvents(prev => prev.filter(se => se.name !== evtName));
+    } else {
+      setSubEvents(prev => [...prev, { name: evtName, services: [] }]);
+      setSubEventDurations(prev => ({
+        ...prev,
+        [evtName]: prev[evtName] || (evtName === 'WEDDING' ? 'Full Day' : 'Half Day')
+      }));
+    }
+  };
+
+  const handleSubEventDurationChange = (evtName, newDuration) => {
+    const oldDuration = subEventDurations[evtName] || 'Half Day';
+    if (oldDuration === newDuration) return;
+    setSubEventDurations(prev => ({ ...prev, [evtName]: newDuration }));
+    setSubEvents(prev => prev.map(se => {
+      if (se.name !== evtName) return se;
+      return {
+        ...se,
+        services: (se.services || []).map(s => {
+          const oldStd = getStandardPrice(s.name, oldDuration);
+          const newStd = getStandardPrice(s.name, newDuration);
+          if (Number(s.price) === oldStd) {
+            return { ...s, price: newStd };
+          }
+          return s;
+        })
+      };
+    }));
+  };
+
+  const handleToggleServiceInSubEvent = (evtName, svcName, isChecked) => {
+    const duration = subEventDurations[evtName] || 'Half Day';
+    setSubEvents(prev => prev.map(se => {
+      if (se.name !== evtName) return se;
+      if (isChecked) {
+        if ((se.services || []).some(s => s.name === svcName)) return se;
+        return {
+          ...se,
+          services: [...(se.services || []), { name: svcName, price: getStandardPrice(svcName, duration), quantity: 1 }]
+        };
+      }
+      return {
+        ...se,
+        services: (se.services || []).filter(s => s.name !== svcName)
+      };
+    }));
+  };
+
+  const handleServiceFieldChange = (evtName, svcName, field, val) => {
+    const parsed = field === 'quantity' ? Math.max(1, parseInt(val) || 1) : Math.max(0, parseFloat(val) || 0);
+    setSubEvents(prev => prev.map(se => {
+      if (se.name !== evtName) return se;
+      return {
+        ...se,
+        services: (se.services || []).map(s => (s.name === svcName ? { ...s, [field]: parsed } : s))
+      };
+    }));
+  };
+
+  const handleSaveStandardService = async (targetEvtName) => {
+    const trimmed = newStandardServiceName.trim();
+    if (!trimmed) {
+      addToast('Please enter a valid service name', 'error');
+      return;
+    }
+    if (!STANDARD_SERVICES.includes(trimmed)) {
+      const updatedServices = [...STANDARD_SERVICES, trimmed];
+      try {
+        await updateSettings({ ...settings, standardServices: updatedServices });
+        addToast(`Service "${trimmed}" added successfully`, 'success');
+      } catch (err) {
+        addToast('Failed to add service option', 'error');
+        return;
+      }
+    }
+    if (targetEvtName) {
+      const duration = subEventDurations[targetEvtName] || 'Half Day';
+      setSubEvents(prev => prev.map(se => {
+        if (se.name !== targetEvtName) return se;
+        if ((se.services || []).some(s => s.name === trimmed)) return se;
+        return {
+          ...se,
+          services: [...(se.services || []), { name: trimmed, price: getStandardPrice(trimmed, duration), quantity: 1 }]
+        };
+      }));
+    }
+    setAddingServiceForEvt(null);
+    setNewStandardServiceName('');
+  };
+
+  const handleRemoveServiceOption = async (evtName, svcToRemove) => {
+    const isStandard = STANDARD_SERVICES.includes(svcToRemove);
+    if (!isStandard) {
+      // Custom service on this sub-event: remove directly from this sub-event
+      setSubEvents(prev => prev.map(se => (
+        se.name === evtName
+          ? { ...se, services: (se.services || []).filter(s => s.name !== svcToRemove) }
+          : se
+      )));
+      return;
+    }
+    if (!window.confirm(`Are you sure you want to delete "${svcToRemove}" from all sub-events?`)) {
+      return;
+    }
+    const updatedServices = STANDARD_SERVICES.filter(s => s !== svcToRemove);
+    try {
+      await updateSettings({ ...settings, standardServices: updatedServices });
+      addToast(`Service "${svcToRemove}" removed successfully`, 'success');
+      setSubEvents(prev => prev.map(se => ({
+        ...se,
+        services: (se.services || []).filter(s => s.name !== svcToRemove)
+      })));
+    } catch (err) {
+      addToast('Failed to remove service', 'error');
+    }
   };
 
   const removeSubEvent = (idx) => {
@@ -390,28 +691,18 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
     setSubEvents(list);
   };
 
-  const updateSubEventName = (idx, name) => {
+  const updateSubEventName = (idx, newName) => {
+    const oldName = subEvents[idx]?.name;
     const list = [...subEvents];
-    list[idx].name = name;
+    list[idx] = { ...list[idx], name: newName };
     setSubEvents(list);
-  };
-
-  const addService = (seIdx) => {
-    const list = [...subEvents];
-    list[seIdx].services.push({ name: 'Traditional Photography', price: 20000, quantity: 1 });
-    setSubEvents(list);
-  };
-
-  const removeService = (seIdx, sIdx) => {
-    const list = [...subEvents];
-    list[seIdx].services.splice(sIdx, 1);
-    setSubEvents(list);
-  };
-
-  const updateService = (seIdx, sIdx, field, value) => {
-    const list = [...subEvents];
-    list[seIdx].services[sIdx][field] = field === 'price' || field === 'quantity' ? Number(value) : value;
-    setSubEvents(list);
+    if (oldName && oldName !== newName) {
+      setSubEventDurations(prev => {
+        const next = { ...prev, [newName]: prev[oldName] || 'Half Day' };
+        delete next[oldName];
+        return next;
+      });
+    }
   };
 
   // Deliverables & Add-ons editor
@@ -876,89 +1167,372 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                 />
               </div>
 
-              {/* Sub-Events & Services Editor */}
-              <div className="bg-[#121214] p-5 rounded-xl border border-[#222] space-y-4">
-                <div className="flex justify-between items-center">
-                  <h5 className="text-xs font-bold text-white uppercase tracking-wider">Sub-Events & Services</h5>
-                  <button
-                    type="button"
-                    onClick={addSubEvent}
-                    className="px-3 py-1.5 bg-[#222] hover:bg-[#333] text-white rounded text-xs font-bold uppercase tracking-wider flex items-center gap-1 transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-green-400" />
-                    Add Sub-Event
-                  </button>
+              {/* Sub-Events & Services Editor (Matching Step 2 Quote Builder UI + Customizable) */}
+              <div className="bg-[#121214] p-5 rounded-xl border border-[#222] space-y-6">
+                <div className="flex justify-between items-center border-b border-[#222] pb-2">
+                  <h5 className="text-xs font-heading text-[var(--color-gold)] uppercase tracking-wider font-serif font-bold">
+                    Events & Service Customizations
+                  </h5>
+                  <span className="text-[10px] text-[#777] uppercase tracking-widest font-bold">
+                    Services Total: <strong className="text-[var(--color-gold)] font-mono">₹{draftFinancials.servicesSum.toLocaleString('en-IN')}/-</strong>
+                  </span>
                 </div>
 
-                {subEvents.map((se, seIdx) => (
-                  <div key={seIdx} className="bg-[#09090b] p-4 rounded-xl border border-[#222] space-y-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <input
-                        type="text"
-                        placeholder="Sub-event name (e.g. Haldi, Wedding, Reception)"
-                        value={se.name}
-                        onChange={(e) => updateSubEventName(seIdx, e.target.value)}
-                        className="flex-1 bg-[#151515] border border-[#333] rounded px-3 py-1.5 text-white text-xs font-bold uppercase outline-none focus:border-[var(--color-gold)]"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeSubEvent(seIdx)}
-                        className="text-red-400 hover:text-red-300 text-xs font-bold px-2 py-1"
-                      >
-                        Remove Event
-                      </button>
-                    </div>
+                {/* 1. Primary Service Category */}
+                <div className="space-y-3">
+                  <label className="text-[10px] uppercase tracking-widest text-[#777] font-bold block">Primary Service Category</label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {Object.keys(SERVICE_CATEGORIES).map(cat => (
+                      <div key={cat} className="relative group">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCategory(cat)}
+                          className={`w-full py-2.5 text-xs font-bold uppercase tracking-widest border transition-all rounded-sm flex items-center justify-center pr-6 pl-6 ${
+                            selectedCategory === cat
+                              ? 'bg-[var(--color-gold)] text-black border-[var(--color-gold)] shadow-md shadow-[var(--color-gold)]/10'
+                              : 'bg-[#0e0e0e] text-[#a1a1a1] border-[#222] hover:border-[#444] hover:text-white'
+                          }`}
+                        >
+                          <span className="text-[11px] tracking-widest truncate w-full text-center">{cat}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveCategory(cat);
+                          }}
+                          className="absolute top-1 right-1 p-1 text-[#777] hover:text-red-500 hover:bg-red-500/10 rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                          title={`Delete category ${cat}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
 
-                    {/* Services within Sub-Event */}
-                    <div className="space-y-2 pl-2 border-l-2 border-[#222]">
-                      {se.services.map((s, sIdx) => (
-                        <div key={sIdx} className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            placeholder="Service name (e.g. Candid Photography)"
-                            value={s.name}
-                            onChange={(e) => updateService(seIdx, sIdx, 'name', e.target.value)}
-                            className="flex-[3] min-w-[150px] bg-[#151515] border border-[#222] rounded px-3 py-1.5 text-white text-xs outline-none focus:border-[#444]"
-                          />
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-[#888]">Qty:</span>
-                            <input
-                              type="number"
-                              min="1"
-                              value={s.quantity}
-                              onChange={(e) => updateService(seIdx, sIdx, 'quantity', e.target.value)}
-                              className="w-16 bg-[#151515] border border-[#222] rounded px-2 py-1.5 text-white text-xs text-center outline-none focus:border-[#444]"
-                            />
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-[#888]">Price:</span>
-                            <input
-                              type="number"
-                              value={s.price}
-                              onChange={(e) => updateService(seIdx, sIdx, 'price', e.target.value)}
-                              className="w-24 bg-[#151515] border border-[#222] rounded px-2 py-1.5 text-white text-xs text-right outline-none focus:border-[#444]"
-                            />
-                          </div>
+                    {isAddingCategory ? (
+                      <div className="col-span-2 sm:col-span-3 flex gap-2 items-center bg-[#0c0c0c] p-2 border border-[#222] rounded-sm">
+                        <input
+                          type="text"
+                          placeholder="New category name (e.g. MATERNITY)"
+                          value={newCategoryName}
+                          onChange={(e) => setNewCategoryName(e.target.value.toUpperCase())}
+                          className="flex-1 bg-[#111] border border-[#333] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--color-gold)] rounded-sm uppercase"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveCategory}
+                          className="px-3 py-1.5 bg-[var(--color-gold)] text-black text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-white transition-colors"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddingCategory(false);
+                            setNewCategoryName('');
+                          }}
+                          className="px-3 py-1.5 border border-[#333] text-white text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-[#222] transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="col-span-2 sm:col-span-3 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingCategory(true)}
+                          className="px-3 py-1.5 border border-[#333] hover:border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[#111] text-[10px] uppercase tracking-widest font-extrabold rounded-sm transition-all flex items-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Category
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Sub-Events Selection */}
+                <div className="space-y-3">
+                  <label className="text-[10px] uppercase tracking-widest text-[#777] font-bold block">
+                    Select Sub-Events / Celebrations ({selectedCategory})
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                    {Array.from(new Set([
+                      ...(SERVICE_CATEGORIES[selectedCategory] || []),
+                      ...subEvents.map(se => se.name).filter(Boolean)
+                    ])).map(evt => {
+                      const isChecked = subEvents.some(se => se.name === evt);
+                      const isInCategory = (SERVICE_CATEGORIES[selectedCategory] || []).includes(evt);
+                      return (
+                        <div key={evt} className="relative group">
                           <button
                             type="button"
-                            onClick={() => removeService(seIdx, sIdx)}
-                            className="text-red-500 hover:text-red-400 p-1 text-xs"
+                            onClick={() => handleToggleSubEventSelection(evt)}
+                            className={`w-full p-2 text-left text-[10px] font-bold uppercase tracking-wider border rounded-sm transition-all flex items-center gap-2 pr-8 ${
+                              isChecked
+                                ? 'bg-[#1a150c] text-[var(--color-gold)] border-[var(--color-gold)]/60'
+                                : 'bg-[#0a0a0a] text-[#777] border-[#222] hover:border-[#333] hover:text-white'
+                            }`}
                           >
-                            ✕
+                            <span className={`w-3.5 h-3.5 border flex items-center justify-center text-[8px] font-bold rounded-sm shrink-0 ${
+                              isChecked ? 'border-[var(--color-gold)] bg-[var(--color-gold)] text-black' : 'border-[#444]'
+                            }`}>
+                              {isChecked && '✓'}
+                            </span>
+                            <span className="truncate">{evt}</span>
                           </button>
+                          {isInCategory && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveSubEventFromSettings(evt);
+                              }}
+                              className="absolute top-1/2 -translate-y-1/2 right-1.5 p-1 text-[#777] hover:text-red-500 hover:bg-red-500/10 rounded transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100"
+                              title={`Delete sub-event ${evt}`}
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
-                      ))}
+                      );
+                    })}
 
-                      <button
-                        type="button"
-                        onClick={() => addService(seIdx)}
-                        className="text-[11px] text-[var(--color-gold)] hover:underline flex items-center gap-1 font-bold pt-1"
-                      >
-                        + Add Service
-                      </button>
+                    {isAddingSubEvent ? (
+                      <div className="col-span-2 sm:col-span-3 md:col-span-4 flex gap-2 items-center bg-[#0c0c0c] p-2 border border-[#222] rounded-sm mt-2">
+                        <input
+                          type="text"
+                          placeholder={`New sub-event name for ${selectedCategory}`}
+                          value={newSubEventName}
+                          onChange={(e) => setNewSubEventName(e.target.value.toUpperCase())}
+                          className="flex-1 bg-[#111] border border-[#333] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--color-gold)] rounded-sm uppercase"
+                          autoFocus
+                        />
+                        <button
+                          type="button"
+                          onClick={handleSaveSubEvent}
+                          className="px-3 py-1.5 bg-[var(--color-gold)] text-black text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-white transition-colors"
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAddingSubEvent(false);
+                            setNewSubEventName('');
+                          }}
+                          className="px-3 py-1.5 border border-[#333] text-white text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-[#222] transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="col-span-2 sm:col-span-3 md:col-span-4 flex justify-end mt-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsAddingSubEvent(true)}
+                          className="px-3 py-1.5 border border-[#333] hover:border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[#111] text-[10px] uppercase tracking-widest font-extrabold rounded-sm transition-all flex items-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Sub-Event
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Configure Services Per Selected Sub-Event */}
+                {subEvents.length > 0 && (
+                  <div className="space-y-4">
+                    <label className="text-[10px] uppercase tracking-widest text-[#777] font-bold block border-b border-[#222] pb-1">
+                      Configure Services Per Sub-Event
+                    </label>
+                    <div className="space-y-4">
+                      {subEvents.map((se, seIdx) => {
+                        const evtName = se.name;
+                        const duration = subEventDurations[evtName] || 'Half Day';
+                        const activeServiceMap = {};
+                        (se.services || []).forEach(s => {
+                          activeServiceMap[s.name] = s;
+                        });
+                        const allServiceNames = Array.from(new Set([
+                          ...STANDARD_SERVICES,
+                          ...(se.services || []).map(s => s.name)
+                        ]));
+
+                        return (
+                          <div key={`${evtName}-${seIdx}`} className="p-4 border border-[#222] bg-[#0a0a0a] rounded-sm space-y-4">
+                            {/* Sub-event Header with Editable Name, Duration Selector, Remove */}
+                            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-[#1c1c1c] pb-3">
+                              <div className="flex items-center gap-2 flex-1 min-w-0">
+                                <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-gold)] shrink-0"></span>
+                                <input
+                                  type="text"
+                                  value={evtName}
+                                  onChange={(e) => updateSubEventName(seIdx, e.target.value)}
+                                  className="bg-transparent border-b border-transparent hover:border-[#333] focus:border-[var(--color-gold)] text-xs font-bold text-white uppercase tracking-wider outline-none px-1 py-0.5 flex-1 min-w-0"
+                                  title="Click to customize sub-event name"
+                                />
+                              </div>
+
+                              <div className="flex items-center gap-3 shrink-0">
+                                <span className="text-[9px] uppercase tracking-widest text-[#555] font-bold">Duration:</span>
+                                <div className="flex gap-1 bg-[#111] p-0.5 border border-[#222] rounded-sm">
+                                  {['Half Day', 'Full Day'].map(dur => (
+                                    <button
+                                      key={dur}
+                                      type="button"
+                                      onClick={() => handleSubEventDurationChange(evtName, dur)}
+                                      className={`px-3 py-1 text-[9px] uppercase tracking-widest font-bold transition-all rounded-sm ${
+                                        duration === dur
+                                          ? 'bg-[var(--color-gold)] text-black'
+                                          : 'text-[#777] hover:text-white'
+                                      }`}
+                                    >
+                                      {dur}
+                                    </button>
+                                  ))}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeSubEvent(seIdx)}
+                                  className="text-red-400 hover:text-red-300 text-[10px] font-bold uppercase tracking-wider px-2 py-1 border border-red-900/40 rounded hover:bg-red-950/30 transition-colors"
+                                  title="Remove this sub-event from quotation"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Services Coverage Table */}
+                            <div className="space-y-2">
+                              <label className="text-[9px] uppercase tracking-widest text-[#555] font-bold block mb-1">
+                                Select Photography & Videography Coverage
+                              </label>
+
+                              <div className="overflow-x-auto border border-[#1a1a1a]">
+                                <table className="w-full text-left border-collapse text-xs">
+                                  <thead>
+                                    <tr className="bg-[#0f0f0f] border-b border-[#1c1c1c] text-[#555] text-[9px] uppercase tracking-widest font-bold">
+                                      <th className="p-2 w-12 text-center">Enable</th>
+                                      <th className="p-2">Service Name</th>
+                                      <th className="p-2 w-20 text-center">Qty</th>
+                                      <th className="p-2 w-32 text-right">Unit Price (₹)</th>
+                                      <th className="p-2 w-32 text-right">Subtotal</th>
+                                      <th className="p-2 w-12 text-center">Action</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {allServiceNames.map(svc => {
+                                      const existing = activeServiceMap[svc];
+                                      const isSelected = Boolean(existing);
+                                      const qty = isSelected ? (Number(existing.quantity) || 1) : 0;
+                                      const unitPrice = isSelected ? Number(existing.price || 0) : getStandardPrice(svc, duration);
+
+                                      return (
+                                        <tr key={svc} className={`border-b border-[#1c1c1c] transition-colors ${isSelected ? 'bg-[#141414]/30' : 'opacity-60'}`}>
+                                          <td className="p-2 text-center">
+                                            <input
+                                              type="checkbox"
+                                              checked={isSelected}
+                                              onChange={(e) => handleToggleServiceInSubEvent(evtName, svc, e.target.checked)}
+                                              className="w-3.5 h-3.5 rounded-sm bg-[#1a1a1a] border-[#333] accent-[var(--color-gold)] cursor-pointer"
+                                            />
+                                          </td>
+                                          <td className="p-2 font-semibold text-white">{svc}</td>
+                                          <td className="p-2">
+                                            <input
+                                              type="number"
+                                              disabled={!isSelected}
+                                              min="1"
+                                              value={isSelected ? qty : ''}
+                                              onChange={(e) => handleServiceFieldChange(evtName, svc, 'quantity', e.target.value)}
+                                              className="w-full bg-[#111] border border-[#222] text-center py-1 text-xs text-white focus:outline-none focus:border-[var(--color-gold)]/60 disabled:opacity-30 rounded-sm font-mono"
+                                              placeholder="0"
+                                            />
+                                          </td>
+                                          <td className="p-2">
+                                            <div className="relative">
+                                              <span className="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] text-[#555] font-mono">₹</span>
+                                              <input
+                                                type="number"
+                                                disabled={!isSelected}
+                                                min="0"
+                                                value={isSelected ? unitPrice : ''}
+                                                onChange={(e) => handleServiceFieldChange(evtName, svc, 'price', e.target.value)}
+                                                className="w-full bg-[#111] border border-[#222] text-right py-1 pl-5 pr-2 text-xs text-white focus:outline-none focus:border-[var(--color-gold)]/60 disabled:opacity-30 rounded-sm font-mono"
+                                                placeholder={getStandardPrice(svc, duration).toString()}
+                                              />
+                                            </div>
+                                          </td>
+                                          <td className="p-2 text-right font-mono font-bold text-white pr-4">
+                                            {isSelected ? `₹${(qty * unitPrice).toLocaleString('en-IN')}/-` : '₹0/-'}
+                                          </td>
+                                          <td className="p-2 text-center">
+                                            <button
+                                              type="button"
+                                              onClick={() => handleRemoveServiceOption(evtName, svc)}
+                                              className="p-1 text-[#777] hover:text-red-500 hover:bg-red-500/10 rounded transition-colors"
+                                              title={STANDARD_SERVICES.includes(svc) ? `Delete coverage service "${svc}"` : `Remove custom service "${svc}"`}
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+
+                              {addingServiceForEvt === evtName ? (
+                                <div className="flex gap-2 items-center bg-[#0c0c0c] p-2 border border-[#222] rounded-sm mt-2">
+                                  <input
+                                    type="text"
+                                    placeholder="New coverage service (e.g. Cranes)"
+                                    value={newStandardServiceName}
+                                    onChange={(e) => setNewStandardServiceName(e.target.value)}
+                                    className="flex-1 bg-[#111] border border-[#333] px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[var(--color-gold)] rounded-sm"
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveStandardService(evtName)}
+                                    className="px-3 py-1.5 bg-[var(--color-gold)] text-black text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-white transition-colors"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAddingServiceForEvt(null);
+                                      setNewStandardServiceName('');
+                                    }}
+                                    className="px-3 py-1.5 border border-[#333] text-white text-[10px] font-bold uppercase tracking-wider rounded-sm hover:bg-[#222] transition-colors"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex justify-end mt-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAddingServiceForEvt(evtName);
+                                      setNewStandardServiceName('');
+                                    }}
+                                    className="px-3 py-1.5 border border-[#333] hover:border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[#111] text-[10px] uppercase tracking-widest font-extrabold rounded-sm transition-all flex items-center gap-1.5"
+                                  >
+                                    <Plus className="w-3 h-3" /> Add Service Option
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                ))}
+                )}
               </div>
 
               {/* Photo Album Configuration */}

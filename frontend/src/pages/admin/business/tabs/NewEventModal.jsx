@@ -39,8 +39,15 @@ export default function NewEventModal({ isOpen, onClose, apiBase, onSuccess, ini
       fetchServices();
 
       if (initialData) {
+        const initDisc = Number(initialData.discountAmount || initialData.discount || 0);
+        const initGross = Number(initialData.totalAmount || 0) > 0
+          ? Number(initialData.totalAmount)
+          : (Number(initialData.finalTotal || 0) + initDisc);
         setFormData({
           ...initialData,
+          totalAmount: initGross,
+          discountAmount: initDisc || '',
+          discountPercentage: initialData.discountPercentage || '',
           eventDate: initialData.eventDate ? new Date(initialData.eventDate).toISOString().split('T')[0] : '',
           subEvents: initialData.subEvents || [],
           deliverables: initialData.deliverables || [],
@@ -80,21 +87,19 @@ export default function NewEventModal({ isOpen, onClose, apiBase, onSuccess, ini
     });
 
     if (hasServices) {
-      let finalDiscount = 0;
-      if (formData.discountPercentage > 0) {
-        finalDiscount = grossTotal * (Number(formData.discountPercentage) / 100);
-      } else if (formData.discountAmount > 0) {
-        finalDiscount = Number(formData.discountAmount);
-      }
-      const finalTotal = Math.max(0, grossTotal - finalDiscount);
-      setFormData(prev => ({ ...prev, totalAmount: finalTotal }));
+      setFormData(prev => (prev.totalAmount === grossTotal ? prev : { ...prev, totalAmount: grossTotal }));
     }
-  }, [formData.subEvents, formData.discountPercentage, formData.discountAmount]);
+  }, [formData.subEvents]);
 
   useEffect(() => {
-    const pending = Math.max(0, Number(formData.totalAmount || 0) - Number(formData.paidAmount || 0));
-    setFormData(prev => ({ ...prev, pendingAmount: pending }));
-  }, [formData.totalAmount, formData.paidAmount]);
+    const gross = Number(formData.totalAmount || 0);
+    const pct = Number(formData.discountPercentage || 0);
+    const amt = Number(formData.discountAmount || 0);
+    const disc = pct > 0 ? Math.round((gross * pct) / 100) : amt;
+    const netTotal = Math.max(0, gross - Math.min(gross, disc));
+    const pending = Math.max(0, netTotal - Number(formData.paidAmount || 0));
+    setFormData(prev => (prev.pendingAmount === pending ? prev : { ...prev, pendingAmount: pending }));
+  }, [formData.totalAmount, formData.discountPercentage, formData.discountAmount, formData.paidAmount]);
 
   // Sub Events Handlers
   const handleAddSubEvent = () => {
@@ -165,9 +170,21 @@ export default function NewEventModal({ isOpen, onClose, apiBase, onSuccess, ini
       return;
     }
 
+    const gross = Number(formData.totalAmount || 0);
+    const pct = Number(formData.discountPercentage || 0);
+    const amt = Number(formData.discountAmount || 0);
+    const effectiveDisc = Math.min(gross, pct > 0 ? Math.round((gross * pct) / 100) : amt);
+    const finalTotal = Math.max(0, gross - effectiveDisc);
+
     const payload = {
       ...formData,
-      finalTotal: formData.totalAmount
+      totalAmount: gross,
+      discountType: pct > 0 ? 'percentage' : 'amount',
+      discount: effectiveDisc,
+      discountAmount: effectiveDisc,
+      discountPercentage: pct,
+      finalTotal,
+      netPayable: finalTotal
     };
 
     try {

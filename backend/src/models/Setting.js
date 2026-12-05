@@ -120,6 +120,29 @@ const settingSchema = new mongoose.Schema(
           '360° VR Coverage'
         ]
       },
+      deliverablePresets: {
+        type: [String],
+        default: [
+          'A 15 to 20-minute Cinematic Wedding Documentary Film (4K)',
+          'Standard Wedding Film (Full archive edit)',
+          'Wedding Highlights Montage (3-5 Mins)',
+          'Social Media Promo Cut (60s Reel)',
+          'Traditional Full-Length Video',
+          'All RAW Footage & Photos in 2 External HDDs',
+          'Color-Graded High-Resolution Photos'
+        ]
+      },
+      complimentaryPresets: {
+        type: [String],
+        default: [
+          'Table Photo Calendar',
+          'Pocket Album',
+          'Premium Acrylic Photo Frame',
+          'Wall Photo Calendar',
+          'Wooden Framed Portrait',
+          'Exclusive Instagram Highlight Reel'
+        ]
+      },
       contestActive: { type: Boolean, default: false },
       contestOverrides: [
         {

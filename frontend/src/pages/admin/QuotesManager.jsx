@@ -68,6 +68,13 @@ export default function QuotesManager() {
   const [newStandardServiceName, setNewStandardServiceName] = useState('');
   const [newDeliverableText, setNewDeliverableText] = useState('');
   const [newComplimentaryText, setNewComplimentaryText] = useState('');
+  const [presetEditor, setPresetEditor] = useState({
+    addingKind: null, // 'deliverables' | 'complimentaries' | null
+    newText: '',
+    editingKind: null,
+    editingIndex: null,
+    editText: ''
+  });
   const [editorData, setEditorData] = useState({
     customerName: '',
     email: '',
@@ -122,6 +129,33 @@ export default function QuotesManager() {
     'FPV Drone',
     '360° VR Coverage'
   ];
+
+  const DEFAULT_DELIVERABLE_PRESETS = [
+    'A 15 to 20-minute Cinematic Wedding Documentary Film (4K)',
+    'Standard Wedding Film (Full archive edit)',
+    'Wedding Highlights Montage (3-5 Mins)',
+    'Social Media Promo Cut (60s Reel)',
+    'Traditional Full-Length Video',
+    'All RAW Footage & Photos in 2 External HDDs',
+    'Color-Graded High-Resolution Photos'
+  ];
+
+  const DEFAULT_COMPLIMENTARY_PRESETS = [
+    'Table Photo Calendar',
+    'Pocket Album',
+    'Premium Acrylic Photo Frame',
+    'Wall Photo Calendar',
+    'Wooden Framed Portrait',
+    'Exclusive Instagram Highlight Reel'
+  ];
+
+  const DELIVERABLE_PRESETS = Array.isArray(settings?.deliverablePresets)
+    ? settings.deliverablePresets
+    : DEFAULT_DELIVERABLE_PRESETS;
+
+  const COMPLIMENTARY_PRESETS = Array.isArray(settings?.complimentaryPresets)
+    ? settings.complimentaryPresets
+    : DEFAULT_COMPLIMENTARY_PRESETS;
 
   const fetchEventsList = async () => {
     try {
@@ -226,8 +260,48 @@ export default function QuotesManager() {
           booking.selectedEvents.forEach(evt => subEvents.push({ name: evt, services: [] }));
         }
 
-        const calculatedTotal = (booking.estimatedPrice || 0) - (booking.discount || 0);
-        const finalTotal = calculatedTotal > 0 ? calculatedTotal : (booking.estimatedPrice || 0);
+        const versionAddOns = [];
+        if (booking.preWedding?.style && Number(booking.preWedding?.cost || 0) > 0) {
+          versionAddOns.push({ name: `Pre-Wedding: ${booking.preWedding.style}`, price: Number(booking.preWedding.cost) });
+        }
+        if (booking.postProduction?.editing && Number(booking.postProduction?.cost || 0) > 0) {
+          versionAddOns.push({ name: `Post-Production: ${booking.postProduction.editing}`, price: Number(booking.postProduction.cost) });
+        }
+        if (booking.album?.albumType && Number(booking.album?.cost || 0) > 0) {
+          const sheetNote = booking.album.sheets > 0 ? ` (+${booking.album.sheets} Sheets)` : '';
+          versionAddOns.push({ name: `Photo Album: ${booking.album.albumType}${sheetNote}`, price: Number(booking.album.cost) });
+        }
+        if (Array.isArray(booking.extraAlbums)) {
+          booking.extraAlbums.forEach((ea, idx) => {
+            if (Number(ea?.cost || 0) > 0) {
+              versionAddOns.push({ name: `Extra Album #${idx + 1}: ${ea.albumType || 'Album'}`, price: Number(ea.cost) });
+            }
+          });
+        }
+        if (booking.addOns && typeof booking.addOns === 'object') {
+          Object.values(booking.addOns).forEach(addon => {
+            if (addon?.selected && Number(addon.cost || 0) > 0) {
+              versionAddOns.push({ name: addon.name || 'Add-On', price: Number(addon.cost) });
+            }
+          });
+        }
+
+        const grossTotal = Number(booking.estimatedPrice || 0);
+        const dType = booking.discountType || 'amount';
+        const dVal = Math.max(0, Number(booking.discountValue || 0));
+        let discountAmt = Math.max(0, Number(booking.discount || 0));
+        if (dType === 'percentage' && dVal > 0 && grossTotal > 0) {
+          discountAmt = Math.round((grossTotal * dVal) / 100);
+        } else if (discountAmt <= 0 && dVal > 0) {
+          discountAmt = dVal;
+        }
+        if (grossTotal > 0 && discountAmt > grossTotal) {
+          discountAmt = grossTotal;
+        }
+        const discountPct = dType === 'percentage'
+          ? dVal
+          : (grossTotal > 0 && discountAmt > 0 ? Math.round((discountAmt / grossTotal) * 10000) / 100 : 0);
+        const finalTotal = Math.max(0, grossTotal - discountAmt);
 
         const eventPayload = {
           quoteId: booking._id,
@@ -239,8 +313,17 @@ export default function QuotesManager() {
           location: booking.location || 'TBD',
           eventDate: booking.eventDate || null,
           date: booking.eventDate ? new Date(booking.eventDate).toISOString().split('T')[0] : '',
-          totalAmount: finalTotal,
+          totalAmount: grossTotal,
+          discountType: dType,
+          discount: discountAmt,
+          discountAmount: discountAmt,
+          discountPercentage: discountPct,
           finalTotal: finalTotal,
+          netPayable: finalTotal,
+          pendingAmount: finalTotal,
+          deliverables: booking.deliverables || [],
+          complimentaries: booking.complimentaries || [],
+          addOns: versionAddOns,
           status: booking.status === 'CONFIRMED' ? 'CONFIRMED' : 'PENDING',
           subEvents,
           quotationNumber: booking.activeQuotationNumber || '1'
@@ -1153,6 +1236,189 @@ export default function QuotesManager() {
     }));
   };
 
+  const getPresetListByKind = (kind) => (
+    kind === 'deliverables' ? DELIVERABLE_PRESETS : COMPLIMENTARY_PRESETS
+  );
+
+  const persistPresetsList = async (kind, updatedList, successMsg) => {
+    const field = kind === 'deliverables' ? 'deliverablePresets' : 'complimentaryPresets';
+    try {
+      await updateSettings({
+        ...settings,
+        [field]: updatedList
+      });
+      if (successMsg) addToast(successMsg, 'success');
+      return true;
+    } catch (err) {
+      addToast('Failed to update quick presets', 'error');
+      return false;
+    }
+  };
+
+  const handleSaveNewPreset = async (kind) => {
+    const trimmed = presetEditor.newText.trim();
+    if (!trimmed) {
+      addToast('Please enter preset text', 'error');
+      return;
+    }
+    const current = getPresetListByKind(kind);
+    if (current.includes(trimmed)) {
+      addToast('Preset already exists', 'error');
+      return;
+    }
+    const ok = await persistPresetsList(kind, [...current, trimmed], 'Quick preset added!');
+    if (ok) {
+      setPresetEditor(prev => ({ ...prev, addingKind: null, newText: '' }));
+    }
+  };
+
+  const handleSaveEditedPreset = async (kind, idx) => {
+    const trimmed = presetEditor.editText.trim();
+    if (!trimmed) {
+      addToast('Preset text cannot be empty', 'error');
+      return;
+    }
+    const current = getPresetListByKind(kind);
+    const updated = current.map((item, i) => (i === idx ? trimmed : item));
+    const ok = await persistPresetsList(kind, updated, 'Quick preset updated!');
+    if (ok) {
+      setPresetEditor(prev => ({ ...prev, editingKind: null, editingIndex: null, editText: '' }));
+    }
+  };
+
+  const handleDeletePreset = async (kind, idx) => {
+    const current = getPresetListByKind(kind);
+    const target = current[idx];
+    if (!window.confirm(`Delete quick preset "${target}"?`)) return;
+    const updated = current.filter((_, i) => i !== idx);
+    await persistPresetsList(kind, updated, 'Quick preset deleted!');
+  };
+
+  const renderQuickPresetsSection = (kind, placeholder, onSelectPreset) => {
+    const list = getPresetListByKind(kind);
+    return (
+      <div className="border-t border-[#1c1c1c] pt-3 mt-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="text-[8px] uppercase tracking-widest text-[#555] font-bold">Quick Presets</label>
+          <button
+            type="button"
+            onClick={() => setPresetEditor({ addingKind: kind, newText: '', editingKind: null, editingIndex: null, editText: '' })}
+            className="text-[9px] text-[var(--color-gold)] hover:text-white font-bold uppercase tracking-wider flex items-center gap-1 transition-colors"
+          >
+            <Plus className="w-3 h-3" /> Add Preset
+          </button>
+        </div>
+
+        {presetEditor.addingKind === kind && (
+          <div className="flex gap-1.5 items-center bg-[#121212] p-1.5 border border-[#2a2a2a] rounded-sm">
+            <input
+              type="text"
+              placeholder={placeholder}
+              value={presetEditor.newText}
+              onChange={(e) => setPresetEditor(prev => ({ ...prev, newText: e.target.value }))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleSaveNewPreset(kind);
+                } else if (e.key === 'Escape') {
+                  setPresetEditor(prev => ({ ...prev, addingKind: null, newText: '' }));
+                }
+              }}
+              className="flex-1 bg-[#0a0a0a] border border-[#333] px-2 py-1 text-[10px] text-white focus:outline-none focus:border-[var(--color-gold)] rounded-sm"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={() => handleSaveNewPreset(kind)}
+              className="px-2 py-1 bg-[var(--color-gold)] text-black text-[9px] font-bold uppercase rounded-sm hover:bg-white transition-colors"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setPresetEditor(prev => ({ ...prev, addingKind: null, newText: '' }))}
+              className="px-2 py-1 border border-[#333] text-[#aaa] text-[9px] font-bold uppercase rounded-sm hover:text-white transition-colors"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5">
+          {list.map((preset, pIdx) => {
+            const isEditing = presetEditor.editingKind === kind && presetEditor.editingIndex === pIdx;
+            if (isEditing) {
+              return (
+                <div key={`${pIdx}-edit`} className="flex gap-1 items-center bg-[#141414] border border-[var(--color-gold)]/60 p-1 rounded-sm w-full">
+                  <input
+                    type="text"
+                    value={presetEditor.editText}
+                    onChange={(e) => setPresetEditor(prev => ({ ...prev, editText: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSaveEditedPreset(kind, pIdx);
+                      } else if (e.key === 'Escape') {
+                        setPresetEditor(prev => ({ ...prev, editingKind: null, editingIndex: null, editText: '' }));
+                      }
+                    }}
+                    className="flex-1 bg-[#0a0a0a] border border-[#333] px-2 py-0.5 text-[10px] text-white focus:outline-none focus:border-[var(--color-gold)] rounded-sm"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSaveEditedPreset(kind, pIdx)}
+                    className="px-2 py-0.5 bg-[var(--color-gold)] text-black text-[9px] font-bold uppercase rounded-sm"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPresetEditor(prev => ({ ...prev, editingKind: null, editingIndex: null, editText: '' }))}
+                    className="px-1.5 py-0.5 text-[#888] hover:text-white text-[9px]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <div
+                key={`${preset}-${pIdx}`}
+                className="inline-flex items-center bg-[#141414] hover:bg-[#1e1e1e] border border-[#262626] hover:border-[var(--color-gold)]/50 rounded-sm transition-all group"
+              >
+                <button
+                  type="button"
+                  onClick={() => onSelectPreset(preset)}
+                  className="text-[9px] text-[#999] hover:text-white px-2 py-1 text-left"
+                  title="Add to quote"
+                >
+                  + {preset}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPresetEditor({ addingKind: null, newText: '', editingKind: kind, editingIndex: pIdx, editText: preset })}
+                  className="p-1 text-[#666] hover:text-[var(--color-gold)] transition-colors"
+                  title="Edit preset"
+                >
+                  <Edit2 className="w-2.5 h-2.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeletePreset(kind, pIdx)}
+                  className="p-1 pr-1.5 text-[#666] hover:text-red-400 transition-colors"
+                  title="Delete preset"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
   const populateDefaultDeliverablesIfEmpty = (currentData) => {
     let defaultDeliverables = currentData.deliverables && currentData.deliverables.length > 0 ? [...currentData.deliverables] : [];
     let defaultComplimentaries = currentData.complimentaries && currentData.complimentaries.length > 0 ? [...currentData.complimentaries] : [];
@@ -1410,6 +1676,11 @@ export default function QuotesManager() {
       }
     });
 
+    const parsedDiscountVal = parseFloat(editorData.discountValue) || 0;
+    const calculatedDiscount = editorData.discountType === 'percentage'
+      ? Math.round((editorData.estimatedPrice * parsedDiscountVal) / 100)
+      : parsedDiscountVal;
+
     const payload = {
       customerName: editorData.customerName?.trim() || 'Valued Client',
       email: editorData.email?.trim() || '',
@@ -1444,7 +1715,8 @@ export default function QuotesManager() {
       deliveryTimeline: editorData.deliveryTimeline,
       status: editorData.status,
       discountType: editorData.discountType,
-      discountValue: parseFloat(editorData.discountValue) || 0,
+      discountValue: parsedDiscountVal,
+      discount: Math.min(calculatedDiscount, editorData.estimatedPrice),
       sendEmail: sendEmailOption
     };
 
@@ -1452,6 +1724,7 @@ export default function QuotesManager() {
     try {
       if (editingQuote) {
         await updateBooking(editingQuote._id, payload);
+        await fetchEventsList();
         if (sendEmailOption) {
           addToast('Quotation updated successfully! Revised PDF emailed.', 'success');
         } else {
@@ -1521,57 +1794,74 @@ export default function QuotesManager() {
       }
       
       if (newStatus === 'CONFIRMED') {
-        const subEvents = [];
-        if (booking.eventConfigs && typeof booking.eventConfigs === 'object') {
-          Object.entries(booking.eventConfigs).forEach(([eventName, config]) => {
-            const services = [];
-            if (config?.services && typeof config.services === 'object') {
-              Object.entries(config.services).forEach(([svcName, svcData]) => {
-                const price = typeof svcData === 'object' ? (svcData.price || 0) : (Number(svcData) || 0);
-                services.push({
-                  name: svcName,
-                  price
-                });
-              });
-            }
-            subEvents.push({ name: eventName, services });
-          });
-        }
-
-        if (subEvents.length === 0 && Array.isArray(booking.selectedEvents)) {
-          booking.selectedEvents.forEach(evt => subEvents.push({ name: evt, services: [] }));
-        }
-
-        const calculatedTotal = (booking.estimatedPrice || 0) - (booking.discount || 0);
-        const finalTotal = calculatedTotal > 0 ? calculatedTotal : (booking.estimatedPrice || booking.finalTotal || 0);
-
-        const eventPayload = {
-          eventName: `${booking.customerName || 'Client'}'s Event`,
-          customerName: booking.customerName || 'Client',
-          email: booking.email || '',
-          phone: booking.phone || '',
-          eventDate: booking.eventDate || null,
-          location: booking.location || '',
-          subEvents,
-          deliverables: booking.deliverables || [],
-          complimentaries: booking.complimentaries || [],
-          discountPercentage: booking.discountType === 'percentage' ? (booking.discountValue || 0) : (booking.discountPercentage || 0),
-          discountAmount: booking.discountType === 'amount' ? (booking.discountValue || 0) : (booking.discount || 0),
-          finalTotal,
-          status: 'CONFIRMED',
-          notes: booking.notes || 'Auto-created from Confirmed Quote',
-          quoteId: booking._id
-        };
-
-        const res = await fetch(`${apiBase}/events`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(eventPayload),
-          credentials: 'include'
-        });
-        if (res.ok) {
+        const existingMatchedEvt = findMatchedEventForBooking(booking, eventsList);
+        if (existingMatchedEvt && existingMatchedEvt._id) {
           addToast(`Event synchronized to Events tab for ${booking.customerName || 'Client'}`, 'success');
           await fetchEventsList();
+        } else {
+          const subEvents = [];
+          if (booking.eventConfigs && typeof booking.eventConfigs === 'object') {
+            Object.entries(booking.eventConfigs).forEach(([eventName, config]) => {
+              const services = [];
+              if (config?.services && typeof config.services === 'object') {
+                Object.entries(config.services).forEach(([svcName, svcData]) => {
+                  const price = typeof svcData === 'object' ? (svcData.price || 0) : (Number(svcData) || 0);
+                  services.push({
+                    name: svcName,
+                    price
+                  });
+                });
+              }
+              subEvents.push({ name: eventName, services });
+            });
+          }
+
+          if (subEvents.length === 0 && Array.isArray(booking.selectedEvents)) {
+            booking.selectedEvents.forEach(evt => subEvents.push({ name: evt, services: [] }));
+          }
+
+          const grossTotal = Number(booking.estimatedPrice || 0);
+          const discountAmt = booking.discountType === 'percentage'
+            ? Math.round((grossTotal * (Number(booking.discountValue) || 0)) / 100)
+            : (Number(booking.discount || booking.discountValue) || 0);
+          const discountPct = booking.discountType === 'percentage'
+            ? (Number(booking.discountValue) || 0)
+            : (grossTotal > 0 && discountAmt > 0 ? Math.round((discountAmt / grossTotal) * 10000) / 100 : 0);
+          const finalTotal = Math.max(0, grossTotal - discountAmt);
+
+          const eventPayload = {
+            eventName: `${booking.customerName || 'Client'}'s Event`,
+            customerName: booking.customerName || 'Client',
+            email: booking.email || '',
+            phone: booking.phone || '',
+            eventDate: booking.eventDate || null,
+            location: booking.location || '',
+            subEvents,
+            deliverables: booking.deliverables || [],
+            complimentaries: booking.complimentaries || [],
+            totalAmount: grossTotal,
+            discountType: booking.discountType || 'amount',
+            discount: discountAmt,
+            discountAmount: discountAmt,
+            discountPercentage: discountPct,
+            finalTotal,
+            netPayable: finalTotal,
+            pendingAmount: finalTotal,
+            status: 'CONFIRMED',
+            notes: booking.notes || 'Auto-created from Confirmed Quote',
+            quoteId: booking._id
+          };
+
+          const res = await fetch(`${apiBase}/events`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(eventPayload),
+            credentials: 'include'
+          });
+          if (res.ok) {
+            addToast(`Event synchronized to Events tab for ${booking.customerName || 'Client'}`, 'success');
+            await fetchEventsList();
+          }
         }
       } else {
         // If status changed away from CONFIRMED (e.g. to PENDING, CANCELLED, LOST), also sync to matched event
@@ -1632,6 +1922,7 @@ export default function QuotesManager() {
     setIsApplyingDiscount(true);
     try {
       const updated = await applyDiscount(discountQuote._id, discountType, value);
+      await fetchEventsList();
       addToast(`Discount applied! Revised proposal emailed.`, 'success');
       
       // Update selectedQuote details review modal if open
@@ -1673,10 +1964,13 @@ export default function QuotesManager() {
       addToast('No quotations available to export', 'error');
       return;
     }
-    const headers = ['Lead ID', 'Client Name', 'Email', 'Phone', 'Event Date', 'Location', 'Estimated Price', 'Selected Events', 'Status', 'Submitted At'];
+    const headers = ['Lead ID', 'Client Name', 'Email', 'Phone', 'Event Date', 'Location', 'Base Estimate', 'Discount', 'Final Estimate', 'Selected Events', 'Status', 'Submitted At'];
     const csvRows = [headers.join(',')];
 
     bookings.forEach(b => {
+      const est = Number(b.estimatedPrice || 0);
+      const disc = Number(b.discount || 0);
+      const net = Math.max(0, est - disc);
       const row = [
         `"${b._id}"`,
         `"${(b.customerName || '').replace(/"/g, '""')}"`,
@@ -1684,7 +1978,9 @@ export default function QuotesManager() {
         `"${b.phone || ''}"`,
         `"${b.eventDate ? new Date(b.eventDate).toLocaleDateString('en-GB') : ''}"`,
         `"${(b.location || '').replace(/"/g, '""')}"`,
-        b.estimatedPrice || 0,
+        est,
+        disc,
+        net,
         `"${(b.selectedEvents || b.subServices || []).join(', ')}"`,
         `"${b.status}"`,
         `"${b.createdAt ? new Date(b.createdAt).toLocaleString('en-GB') : ''}"`
@@ -3184,29 +3480,7 @@ export default function QuotesManager() {
                           </div>
 
                           {/* Quick Deliverable Presets */}
-                          <div className="border-t border-[#1c1c1c] pt-3 mt-3">
-                            <label className="text-[8px] uppercase tracking-widest text-[#555] font-bold block mb-2">Quick Presets</label>
-                            <div className="flex flex-wrap gap-1.5">
-                              {[
-                                'A 15 to 20-minute Cinematic Wedding Documentary Film (4K)',
-                                'Standard Wedding Film (Full archive edit)',
-                                'Wedding Highlights Montage (3-5 Mins)',
-                                'Social Media Promo Cut (60s Reel)',
-                                'Traditional Full-Length Video',
-                                'All RAW Footage & Photos in 2 External HDDs',
-                                'Color-Graded High-Resolution Photos'
-                              ].map(preset => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  onClick={() => handleAddDeliverable(preset)}
-                                  className="text-[9px] bg-[#141414] hover:bg-[#222] border border-[#262626] hover:border-[var(--color-gold)]/50 text-[#999] hover:text-white px-2 py-1 rounded-sm transition-all text-left"
-                                >
-                                  + {preset}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          {renderQuickPresetsSection('deliverables', 'New deliverable preset...', handleAddDeliverable)}
                         </div>
 
                         {/* Right Card: Complimentary Gifts */}
@@ -3275,28 +3549,7 @@ export default function QuotesManager() {
                           </div>
 
                           {/* Quick Complimentary Presets */}
-                          <div className="border-t border-[#1c1c1c] pt-3 mt-3">
-                            <label className="text-[8px] uppercase tracking-widest text-[#555] font-bold block mb-2">Quick Presets</label>
-                            <div className="flex flex-wrap gap-1.5">
-                              {[
-                                'Table Photo Calendar',
-                                'Pocket Album',
-                                'Premium Acrylic Photo Frame',
-                                'Wall Photo Calendar',
-                                'Wooden Framed Portrait',
-                                'Exclusive Instagram Highlight Reel'
-                              ].map(preset => (
-                                <button
-                                  key={preset}
-                                  type="button"
-                                  onClick={() => handleAddComplimentary(preset)}
-                                  className="text-[9px] bg-[#141414] hover:bg-[#222] border border-[#262626] hover:border-[var(--color-gold)]/50 text-[#999] hover:text-white px-2 py-1 rounded-sm transition-all text-left"
-                                >
-                                  + {preset}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
+                          {renderQuickPresetsSection('complimentaries', 'New complimentary preset...', handleAddComplimentary)}
                         </div>
                       </div>
                     </div>

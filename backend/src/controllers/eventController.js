@@ -149,9 +149,10 @@ export const updateEvent = async (req, res) => {
         complimentries: req.body.complimentaries || event.complimentaries,
         addOns: req.body.addOns || [],
         album: req.body.album || { enabled: false },
-        discount: req.body.discountAmount !== undefined ? req.body.discountAmount : event.discountAmount,
+        discountType: req.body.discountType || event.discountType,
+        discount: req.body.discountAmount !== undefined ? req.body.discountAmount : (req.body.discount !== undefined ? req.body.discount : event.discountAmount),
         discountPercentage: req.body.discountPercentage !== undefined ? req.body.discountPercentage : event.discountPercentage,
-        totalAmount: req.body.finalTotal !== undefined ? req.body.finalTotal : event.finalTotal,
+        totalAmount: req.body.totalAmount !== undefined ? req.body.totalAmount : (event.totalAmount || req.body.finalTotal || event.finalTotal),
         note: req.body.revisionNote || req.body.note || (isAgreementRequested ? 'Updated final agreement with additional requirements' : 'Updated event requirements'),
         isAgreement: isAgreementRequested
       });
@@ -165,9 +166,13 @@ export const updateEvent = async (req, res) => {
       // Recalculate financial balance if paidAmount was provided
       if (req.body.paidAmount !== undefined) {
         event.paidAmount = Number(req.body.paidAmount) || 0;
-        const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
         const discount = Number(event.discount || event.discountAmount || 0);
+        let grossTotal = Number(event.totalAmount || 0);
+        const currentFinal = Number(event.finalTotal || 0);
+        if (grossTotal <= 0 && currentFinal > 0) grossTotal = currentFinal + discount;
         const netPayable = Math.max(0, grossTotal - discount);
+        event.totalAmount = grossTotal;
+        event.finalTotal = netPayable;
         event.netPayable = netPayable;
         event.pendingAmount = Math.max(0, netPayable - event.paidAmount);
         if (event.paidAmount >= netPayable && netPayable > 0) {
@@ -185,11 +190,20 @@ export const updateEvent = async (req, res) => {
 
     Object.assign(event, req.body);
 
-    // Recalculate financial balance if paidAmount was provided
-    if (req.body.paidAmount !== undefined || req.body.finalTotal !== undefined) {
-      const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
-      const discount = Number(event.discount || event.discountAmount || 0);
+    // Recalculate financial balance if paidAmount or totals were provided
+    if (req.body.paidAmount !== undefined || req.body.finalTotal !== undefined || req.body.totalAmount !== undefined || req.body.discountAmount !== undefined || req.body.discountPercentage !== undefined) {
+      let discount = Number(event.discount || event.discountAmount || 0);
+      let grossTotal = Number(event.totalAmount || 0);
+      const currentFinal = Number(event.finalTotal || 0);
+      if (grossTotal <= 0 && currentFinal > 0) grossTotal = currentFinal + discount;
+      if (req.body.discountPercentage > 0 && req.body.discountAmount === undefined && req.body.discount === undefined) {
+        discount = Math.round(grossTotal * (Number(req.body.discountPercentage) / 100));
+      }
       const netPayable = Math.max(0, grossTotal - discount);
+      event.totalAmount = grossTotal;
+      event.discount = discount;
+      event.discountAmount = discount;
+      event.finalTotal = netPayable;
       event.netPayable = netPayable;
       event.pendingAmount = Math.max(0, netPayable - Number(event.paidAmount || 0));
       if (Number(event.paidAmount || 0) >= netPayable && netPayable > 0) {

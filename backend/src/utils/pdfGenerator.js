@@ -508,7 +508,13 @@ export const generateQuotationPDF = (quote) => {
       doc.y += 15;
 
       // Ensure we don't break page overflow when drawing totals (allow more space if discount is present)
-      const hasDiscount = quote.discount && quote.discount > 0;
+      const baseEstimate = Number(quote.estimatedPrice || 0);
+      const quoteDiscount = Number(quote.discount || 0) > 0
+        ? Number(quote.discount)
+        : (quote.discountType === 'percentage' && Number(quote.discountValue || 0) > 0
+            ? Math.round((baseEstimate * Number(quote.discountValue)) / 100)
+            : Number(quote.discountValue || 0));
+      const hasDiscount = quoteDiscount > 0;
       const totalBoxHeight = hasDiscount ? 75 : 38;
       const neededTotalSpace = hasDiscount ? 150 : 120;
       
@@ -532,20 +538,20 @@ export const generateQuotationPDF = (quote) => {
            .fontSize(8.5)
            .font('Montserrat')
            .text('BASE PROPOSAL ESTIMATE:', 70, totalBoxY + 12, { letterSpacing: 0.5 });
-        doc.text(`Rs. ${quote.estimatedPrice.toLocaleString()}/-`, 400, totalBoxY + 12, { width: 130, align: 'right' });
+        doc.text(`Rs. ${baseEstimate.toLocaleString()}/-`, 400, totalBoxY + 12, { width: 130, align: 'right' });
 
         // Row 2: Administrative Discount
         const discountLabel = quote.discountType === 'percentage' 
           ? `ADMINISTRATIVE DISCOUNT (${quote.discountValue}%):` 
           : 'ADMINISTRATIVE DISCOUNT:';
         doc.text(discountLabel, 70, totalBoxY + 30, { characterSpacing: 0.5 });
-        doc.text(`-Rs. ${quote.discount.toLocaleString()}/-`, 400, totalBoxY + 30, { width: 130, align: 'right' });
+        doc.text(`-Rs. ${quoteDiscount.toLocaleString()}/-`, 400, totalBoxY + 30, { width: 130, align: 'right' });
 
         // Row 3: Final Estimated Total
         doc.fontSize(11)
            .text('FINAL ESTIMATED TOTAL COST:', 70, totalBoxY + 50, { characterSpacing: 0.5 });
         doc.fontSize(14)
-           .text(`Rs. ${(quote.estimatedPrice - quote.discount).toLocaleString()}/-`, 400, totalBoxY + 49, { width: 130, align: 'right' });
+           .text(`Rs. ${Math.max(0, baseEstimate - quoteDiscount).toLocaleString()}/-`, 400, totalBoxY + 49, { width: 130, align: 'right' });
       } else {
         doc.fillColor(COLOR_GOLD)
            .fontSize(9)
@@ -555,7 +561,7 @@ export const generateQuotationPDF = (quote) => {
         doc.fillColor(COLOR_GOLD)
            .fontSize(16)
            .font('Montserrat')
-           .text(`Rs. ${quote.estimatedPrice.toLocaleString()}/-`, 400, totalBoxY + 11, { width: 130, align: 'right' });
+           .text(`Rs. ${baseEstimate.toLocaleString()}/-`, 400, totalBoxY + 11, { width: 130, align: 'right' });
       }
 
       // Draw double gold horizontal lines below the total box dynamically scaled
@@ -877,14 +883,14 @@ export const generateEventInvoicePDF = (event) => {
       currentY += 20;
 
       // Totals
-      const totalAmount = event.finalTotal || 0;
-      const paidAmount = event.paidAmount || 0;
-      const pendingAmount = totalAmount - paidAmount;
-      const servicesTotal = (event.subEvents || []).flatMap(se => se.services || []).reduce((sum, s) => sum + (s.price || 0), 0);
-      const discount = (servicesTotal > totalAmount) ? (servicesTotal - totalAmount) : (event.discountAmount || 0);
+      const totalAmount = Number(event.netPayable || event.finalTotal || 0);
+      const paidAmount = Number(event.paidAmount || 0);
+      const pendingAmount = Math.max(0, totalAmount - paidAmount);
+      const discount = Number(event.discount || event.discountAmount || 0)
+        || (Number(event.totalAmount || 0) > totalAmount ? Number(event.totalAmount) - totalAmount : 0);
 
       if (discount > 0) {
-        const grossTotal = totalAmount + discount;
+        const grossTotal = Number(event.totalAmount) >= totalAmount ? Number(event.totalAmount) : (totalAmount + discount);
         doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
            .text('Gross Total:', doc.page.width - 250, currentY);
         doc.text(`Rs. ${grossTotal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
@@ -1060,10 +1066,12 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
           complimentries: (event.complimentaries || []).map(c => ({ name: typeof c === 'string' ? c : c.name, price: 0 })),
           addOns: [],
           album: { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
-          totalAmount: event.finalTotal || 0,
-          discount: event.discountAmount || 0,
+          totalAmount: Number(event.totalAmount) > 0 ? Number(event.totalAmount) : ((event.finalTotal || 0) + Number(event.discount || event.discountAmount || 0)),
+          discount: Number(event.discount || event.discountAmount || 0),
+          discountPercentage: Number(event.discountPercentage || 0),
+          discountType: event.discountType || 'amount',
           paidAmount: event.paidAmount || 0,
-          pendingAmount: Math.max(0, (event.finalTotal || 0) - (event.paidAmount || 0))
+          pendingAmount: Math.max(0, (event.netPayable || event.finalTotal || 0) - (event.paidAmount || 0))
         };
       }
 
@@ -1367,7 +1375,10 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         doc.text(`Rs. ${totalGross}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
         currentY += 18;
 
-        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(`Discount (${targetVersion.discountPercentage || 0}%):`, doc.page.width - 250, currentY);
+        const discountLabel = targetVersion.discountType === 'percentage' && targetVersion.discountPercentage > 0
+          ? `Discount (${targetVersion.discountPercentage}%):`
+          : 'Discount:';
+        doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat').text(discountLabel, doc.page.width - 250, currentY);
         doc.text(`- Rs. ${discountVal}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
         currentY += 18;
       }
@@ -1613,8 +1624,10 @@ export const generatePaymentReceiptPDF = (payment, event, studioInfo = {}) => {
       doc.fillColor(COLOR_GOLD).fontSize(11).font('TheSeasons').text('ACCOUNT BALANCE STATEMENT', 40, currentY);
       currentY += 16;
 
-      const grossTotal = Number(event.totalAmount || event.finalTotal || 0);
       const discount = Number(event.discount || event.discountAmount || 0);
+      const rawTotal = Number(event.totalAmount || 0);
+      const rawFinal = Number(event.finalTotal || 0);
+      const grossTotal = rawTotal > 0 ? rawTotal : (rawFinal > 0 ? rawFinal + discount : 0);
       const netPayable = event.netPayable !== undefined ? event.netPayable : Math.max(0, grossTotal - discount);
       const totalPaid = Number(event.paidAmount || 0);
       const pendingAmount = event.pendingAmount !== undefined ? event.pendingAmount : Math.max(0, netPayable - totalPaid);

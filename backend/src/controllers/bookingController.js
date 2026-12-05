@@ -3,13 +3,172 @@ import { Booking } from '../models/Booking.js';
 import { Event } from '../models/Event.js';
 import { sendQuotationEmails } from '../utils/mailer.js';
 import { generateQuotationPDF } from '../utils/pdfGenerator.js';
-import { ensureEventVersions } from '../utils/quotationVersioning.js';
+import { calculateVersionFinancials, ensureEventVersions } from '../utils/quotationVersioning.js';
+
+const buildQuoteEventSnapshot = (quote) => {
+  const subEvents = [];
+  const subEventList = [];
+  if (quote.eventConfigs && typeof quote.eventConfigs === 'object') {
+    Object.entries(quote.eventConfigs).forEach(([eventName, config]) => {
+      const services = [];
+      const versionServices = [];
+      if (config?.services && typeof config.services === 'object') {
+        Object.entries(config.services).forEach(([svcName, svcData]) => {
+          const isObj = typeof svcData === 'object' && svcData !== null;
+          const qty = isObj ? (Number(svcData.qty) || 0) : (Number(svcData) > 0 ? 1 : 0);
+          const price = isObj ? (Number(svcData.price) || 0) : (Number(svcData) || 0);
+          if (!isObj || qty > 0) {
+            services.push({ name: svcName, price: price * (qty || 1) });
+            versionServices.push({ name: svcName, price, quantity: qty || 1 });
+          }
+        });
+      }
+      subEvents.push({ name: eventName, services });
+      subEventList.push({ name: eventName, services: versionServices });
+    });
+  }
+
+  if (subEvents.length === 0 && Array.isArray(quote.selectedEvents) && quote.selectedEvents.length > 0) {
+    quote.selectedEvents.forEach(evt => {
+      subEvents.push({ name: evt, services: [] });
+      subEventList.push({ name: evt, services: [] });
+    });
+  }
+
+  const versionAddOns = [];
+  if (quote.preWedding?.style && Number(quote.preWedding?.cost || 0) > 0) {
+    versionAddOns.push({ name: `Pre-Wedding: ${quote.preWedding.style}`, price: Number(quote.preWedding.cost) });
+  }
+  if (quote.postProduction?.editing && Number(quote.postProduction?.cost || 0) > 0) {
+    versionAddOns.push({ name: `Post-Production: ${quote.postProduction.editing}`, price: Number(quote.postProduction.cost) });
+  }
+  if (quote.album?.albumType && Number(quote.album?.cost || 0) > 0) {
+    const sheetNote = quote.album.sheets > 0 ? ` (+${quote.album.sheets} Sheets)` : '';
+    versionAddOns.push({ name: `Photo Album: ${quote.album.albumType}${sheetNote}`, price: Number(quote.album.cost) });
+  }
+  if (Array.isArray(quote.extraAlbums)) {
+    quote.extraAlbums.forEach((ea, idx) => {
+      if (Number(ea?.cost || 0) > 0) {
+        versionAddOns.push({ name: `Extra Album #${idx + 1}: ${ea.albumType || 'Album'}`, price: Number(ea.cost) });
+      }
+    });
+  }
+  if (quote.addOns && typeof quote.addOns === 'object') {
+    Object.values(quote.addOns).forEach(addon => {
+      if (addon?.selected && Number(addon.cost || 0) > 0) {
+        versionAddOns.push({ name: addon.name || 'Add-On', price: Number(addon.cost) });
+      }
+    });
+  }
+
+  const grossTotal = Number(quote.estimatedPrice || 0);
+  const discountType = quote.discountType || 'amount';
+  const discountValue = Math.max(0, Number(quote.discountValue || 0));
+  let discountAmt = Math.max(0, Number(quote.discount || 0));
+  if (discountType === 'percentage' && discountValue > 0 && grossTotal > 0) {
+    discountAmt = Math.round((grossTotal * discountValue) / 100);
+  } else if (discountAmt <= 0 && discountValue > 0) {
+    discountAmt = discountValue;
+  }
+  if (grossTotal > 0 && discountAmt > grossTotal) {
+    discountAmt = grossTotal;
+  }
+  const discountPct = discountType === 'percentage'
+    ? discountValue
+    : (grossTotal > 0 && discountAmt > 0 ? Math.round((discountAmt / grossTotal) * 10000) / 100 : 0);
+  const netTotal = Math.max(0, grossTotal - discountAmt);
+
+  return {
+    subEvents,
+    subEventList,
+    versionAddOns,
+    grossTotal,
+    discountType,
+    discountAmt,
+    discountPct,
+    netTotal
+  };
+};
+
+// Sync Quote updates/discounts into linked Event (and Quotation 1) without overriding multi-version agreements
+export const syncQuoteFinancialsToLinkedEvent = async (quote) => {
+  try {
+    if (!quote?._id) return null;
+    let linkedEvent = null;
+    if (quote.eventId) {
+      linkedEvent = await Event.findById(quote.eventId);
+    }
+    if (!linkedEvent) {
+      linkedEvent = await Event.findOne({ quoteId: quote._id });
+    }
+    if (!linkedEvent) return null;
+
+    await ensureEventVersions(linkedEvent);
+    const snap = buildQuoteEventSnapshot(quote);
+    const paid = Number(linkedEvent.paidAmount || 0);
+
+    // Update Quotation 1 snapshot so Quotation 1 always reflects the latest base quote & discount
+    if (Array.isArray(linkedEvent.versions) && linkedEvent.versions.length > 0) {
+      const v1 = linkedEvent.versions[0];
+      const v1Financials = calculateVersionFinancials({
+        subEventList: snap.subEventList,
+        deliverables: quote.deliverables || [],
+        complimentries: quote.complimentaries || [],
+        addOns: snap.versionAddOns,
+        album: v1.album || { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
+        totalAmount: snap.grossTotal,
+        discountType: snap.discountType,
+        discount: snap.discountAmt,
+        discountPercentage: snap.discountPct,
+        paidAmount: paid
+      }, paid);
+
+      v1.subEventList = v1Financials.subEventList;
+      v1.deliverables = v1Financials.deliverables;
+      v1.complimentries = v1Financials.complimentries;
+      v1.addOns = v1Financials.addOns;
+      v1.totalAmount = v1Financials.totalAmount;
+      v1.discountType = v1Financials.discountType;
+      v1.discount = v1Financials.discount;
+      v1.discountPercentage = v1Financials.discountPercentage;
+      v1.paidAmount = v1Financials.paidAmount;
+      v1.pendingAmount = v1Financials.pendingAmount;
+    }
+
+    // Only update top-level event totals if Quotation 1 is currently active and no agreement override exists
+    const isUsingV1 = (linkedEvent.activeVersionNumber || 1) === 1 && !linkedEvent.agreementVersionNumber;
+    if (isUsingV1 && linkedEvent.versions?.[0]) {
+      const v1 = linkedEvent.versions[0];
+      const v1Net = Math.max(0, (v1.totalAmount || 0) - (v1.discount || 0));
+      linkedEvent.subEvents = snap.subEvents;
+      linkedEvent.deliverables = quote.deliverables || [];
+      linkedEvent.complimentaries = quote.complimentaries || [];
+      linkedEvent.totalAmount = v1.totalAmount;
+      linkedEvent.discountType = v1.discountType;
+      linkedEvent.discount = v1.discount;
+      linkedEvent.discountAmount = v1.discount;
+      linkedEvent.discountPercentage = v1.discountPercentage;
+      linkedEvent.finalTotal = v1Net;
+      linkedEvent.netPayable = v1Net;
+      linkedEvent.pendingAmount = Math.max(0, v1Net - paid);
+    }
+
+    await linkedEvent.save();
+    return linkedEvent;
+  } catch (err) {
+    console.warn('Could not sync quote financials to linked event:', err.message);
+    return null;
+  }
+};
 
 // Helper to automatically create/sync an Event in the Event collection when a quote is confirmed
 export const syncQuoteToEvent = async (quote) => {
   try {
     let existingEvent = null;
-    if (quote._id) {
+    if (quote.eventId) {
+      existingEvent = await Event.findById(quote.eventId);
+    }
+    if (!existingEvent && quote._id) {
       existingEvent = await Event.findOne({ quoteId: quote._id });
     }
     if (!existingEvent && quote.customerName) {
@@ -19,29 +178,46 @@ export const syncQuoteToEvent = async (quote) => {
       });
     }
 
-    const subEvents = [];
-    if (quote.eventConfigs && typeof quote.eventConfigs === 'object') {
-      Object.entries(quote.eventConfigs).forEach(([eventName, config]) => {
-        const services = [];
-        if (config?.services && typeof config.services === 'object') {
-          Object.entries(config.services).forEach(([svcName, svcData]) => {
-            const price = typeof svcData === 'object' ? (svcData.price || 0) : (Number(svcData) || 0);
-            services.push({ name: svcName, price });
-          });
-        }
-        subEvents.push({ name: eventName, services });
+    if (existingEvent) {
+      await ensureEventVersions(existingEvent);
+      // Preserve custom Agreement / multi-version revisions if already created on the linked Event
+      if ((existingEvent.versions?.length || 0) > 1 || existingEvent.agreementVersionNumber) {
+        existingEvent.status = 'CONFIRMED';
+        if (quote._id && !existingEvent.quoteId) existingEvent.quoteId = quote._id;
+        await existingEvent.save();
+        return existingEvent;
+      }
+
+      const snap = buildQuoteEventSnapshot(quote);
+      const paid = Number(existingEvent.paidAmount || 0);
+      Object.assign(existingEvent, {
+        eventName: `${quote.customerName || 'Client'}'s Event`,
+        customerName: quote.customerName || 'Client',
+        email: quote.email || '',
+        phone: quote.phone || '',
+        eventDate: quote.eventDate || null,
+        location: quote.location || '',
+        subEvents: snap.subEvents,
+        deliverables: quote.deliverables || [],
+        complimentaries: quote.complimentaries || [],
+        totalAmount: snap.grossTotal,
+        discountType: snap.discountType,
+        discount: snap.discountAmt,
+        discountAmount: snap.discountAmt,
+        discountPercentage: snap.discountPct,
+        finalTotal: snap.netTotal,
+        netPayable: snap.netTotal,
+        pendingAmount: Math.max(0, snap.netTotal - paid),
+        status: 'CONFIRMED',
+        notes: quote.notes || 'Auto-created from Confirmed Quote',
+        quoteId: quote._id
       });
+      await existingEvent.save();
+      await syncQuoteFinancialsToLinkedEvent(quote);
+      return existingEvent;
     }
 
-    if (subEvents.length === 0 && Array.isArray(quote.selectedEvents) && quote.selectedEvents.length > 0) {
-      quote.selectedEvents.forEach(evt => {
-        subEvents.push({ name: evt, services: [] });
-      });
-    }
-
-    const calculatedTotal = (quote.estimatedPrice || 0) - (quote.discount || 0);
-    const finalTotal = calculatedTotal > 0 ? calculatedTotal : (quote.estimatedPrice || 0);
-
+    const snap = buildQuoteEventSnapshot(quote);
     const eventData = {
       eventName: `${quote.customerName || 'Client'}'s Event`,
       customerName: quote.customerName || 'Client',
@@ -49,27 +225,25 @@ export const syncQuoteToEvent = async (quote) => {
       phone: quote.phone || '',
       eventDate: quote.eventDate || null,
       location: quote.location || '',
-      subEvents,
+      subEvents: snap.subEvents,
       deliverables: quote.deliverables || [],
       complimentaries: quote.complimentaries || [],
-      discountPercentage: quote.discountType === 'percentage' ? (quote.discountValue || 0) : 0,
-      discountAmount: quote.discountType === 'amount' ? (quote.discountValue || 0) : (quote.discount || 0),
-      finalTotal,
+      totalAmount: snap.grossTotal,
+      discountType: snap.discountType,
+      discount: snap.discountAmt,
+      discountAmount: snap.discountAmt,
+      discountPercentage: snap.discountPct,
+      finalTotal: snap.netTotal,
+      netPayable: snap.netTotal,
+      pendingAmount: snap.netTotal,
       status: 'CONFIRMED',
       notes: quote.notes || 'Auto-created from Confirmed Quote',
       quoteId: quote._id
     };
 
-    if (existingEvent) {
-      Object.assign(existingEvent, eventData);
-      await ensureEventVersions(existingEvent);
-      await existingEvent.save();
-      return existingEvent;
-    } else {
-      const newEvent = await Event.create(eventData);
-      await ensureEventVersions(newEvent);
-      return newEvent;
-    }
+    const newEvent = await Event.create(eventData);
+    await ensureEventVersions(newEvent);
+    return newEvent;
   } catch (err) {
     console.error('Failed to sync confirmed quote to event:', err);
   }
@@ -98,10 +272,25 @@ export const createQuoteRequest = async (req, res) => {
       addOns,
       appliedOffer,
       estimatedPrice,
+      discountType = 'amount',
+      discountValue = 0,
+      discount,
       deliveryTimeline,
       terms,
       sendEmail = true
     } = req.body;
+
+    const grossEstimate = Number(estimatedPrice || 0);
+    const parsedDiscVal = Math.max(0, Number(discountValue) || 0);
+    let calculatedDiscount = discount !== undefined ? Math.max(0, Number(discount) || 0) : 0;
+    if (discountType === 'percentage' && parsedDiscVal > 0 && grossEstimate > 0) {
+      calculatedDiscount = Math.round((grossEstimate * parsedDiscVal) / 100);
+    } else if (discountType === 'amount' && parsedDiscVal > 0 && calculatedDiscount === 0) {
+      calculatedDiscount = parsedDiscVal;
+    }
+    if (grossEstimate > 0 && calculatedDiscount > grossEstimate) {
+      calculatedDiscount = grossEstimate;
+    }
 
     // Create the quote request document
     const quote = await QuoteRequest.create({
@@ -121,7 +310,10 @@ export const createQuoteRequest = async (req, res) => {
       complimentaries: complimentaries || [],
       addOns,
       appliedOffer,
-      estimatedPrice,
+      estimatedPrice: grossEstimate,
+      discountType: ['amount', 'percentage'].includes(discountType) ? discountType : 'amount',
+      discountValue: parsedDiscVal,
+      discount: calculatedDiscount,
       deliveryTimeline,
       terms: terms || [
         "We truly look forward to being part of your special celebration.",
@@ -297,6 +489,8 @@ export const applyDiscount = async (req, res) => {
     booking.discount = calculatedDiscount;
     await booking.save();
 
+    await syncQuoteFinancialsToLinkedEvent(booking);
+
     // Trigger revised confirmation & notification emails
     sendQuotationEmails(booking);
 
@@ -409,6 +603,8 @@ export const updateQuoteRequest = async (req, res) => {
       } catch (err) {
         console.error('Failed to auto-create booking for quote:', err);
       }
+    } else {
+      await syncQuoteFinancialsToLinkedEvent(booking);
     }
 
     // Trigger revised confirmation & notification emails with the new PDF attached if requested

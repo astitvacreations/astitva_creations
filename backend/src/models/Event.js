@@ -62,6 +62,7 @@ const eventSchema = new mongoose.Schema(
     }],
     deliverables: [{ type: String }],
     complimentaries: [{ type: String }],
+    discountType: { type: String, enum: ['amount', 'percentage'], default: 'amount' },
     discountPercentage: { type: Number, default: 0 },
     discountAmount: { type: Number, default: 0 },
     discount: { type: Number, default: 0 },
@@ -137,6 +138,7 @@ const eventSchema = new mongoose.Schema(
 
       // Financial snapshot
       totalAmount: { type: Number, default: 0 },
+      discountType: { type: String, enum: ['amount', 'percentage'], default: 'amount' },
       discount: { type: Number, default: 0 },
       discountPercentage: { type: Number, default: 0 },
       paidAmount: { type: Number, default: 0 },
