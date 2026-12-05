@@ -2074,19 +2074,19 @@ export default function QuotesManager() {
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4">
           <div>
-            <h2 className="font-heading text-3xl text-white mb-1">Quote Inquiries</h2>
+            <h2 className="font-heading text-2xl sm:text-3xl text-white mb-1">Quote Inquiries</h2>
             <p className="text-[#A1A1A1] text-sm">Review and manage incoming leads from your Quote Wizard.</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2 w-full sm:w-auto">
             <button 
               onClick={() => handleOpenEditor(null)}
-              className="px-4 py-2 bg-transparent border border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[var(--color-gold)] hover:text-black transition-colors flex items-center gap-2 text-xs uppercase tracking-widest font-extrabold rounded-sm font-sans"
+              className="flex-1 sm:flex-none justify-center px-4 py-2 bg-transparent border border-[var(--color-gold)] text-[var(--color-gold)] hover:bg-[var(--color-gold)] hover:text-black transition-colors flex items-center gap-2 text-xs uppercase tracking-widest font-extrabold rounded-sm font-sans"
             >
               <Plus className="w-4 h-4" /> Create Quote
             </button>
             <button 
               onClick={exportToCSV}
-              className="px-4 py-2 bg-[var(--color-gold)] text-black hover:bg-white transition-colors flex items-center gap-2 text-xs uppercase tracking-widest font-extrabold rounded-sm"
+              className="flex-1 sm:flex-none justify-center px-4 py-2 bg-[var(--color-gold)] text-black hover:bg-white transition-colors flex items-center gap-2 text-xs uppercase tracking-widest font-extrabold rounded-sm"
             >
               <Download className="w-4 h-4 stroke-[3px]" /> Export CSV
             </button>
@@ -2098,8 +2098,8 @@ export default function QuotesManager() {
           animate={{ opacity: 1, y: 0 }}
           className="bg-[#111] border border-[#222]"
         >
-          <div className="p-4 border-b border-[#222] flex flex-col sm:flex-row justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
+          <div className="p-3 sm:p-4 border-b border-[#222] flex flex-col lg:flex-row justify-between gap-3 sm:gap-4">
+            <div className="relative flex-1 w-full lg:max-w-md">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#777]" />
               <input 
                 type="text" 
@@ -2110,7 +2110,7 @@ export default function QuotesManager() {
               />
             </div>
             
-            <div className="flex flex-col sm:flex-row gap-2 items-center w-full md:w-auto">
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center w-full lg:w-auto">
               <Calendar className="w-4 h-4 text-[var(--color-gold)] hidden sm:block" />
               <input 
                 type="date" 

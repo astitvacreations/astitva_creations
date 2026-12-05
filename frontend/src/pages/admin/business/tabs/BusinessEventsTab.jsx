@@ -259,21 +259,21 @@ export default function BusinessEventsTab({ filter, hideSummary }) {
       )}
 
       {/* Events Header Actions */}
-      <div className="flex justify-between items-center mt-12 mb-4">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mt-8 sm:mt-12 mb-4">
         <h3 className="text-lg font-heading text-[#A1A1A1] uppercase tracking-wider text-sm">Events ({events.length})</h3>
-        <div className="flex gap-4">
-          <button onClick={() => setServicesModalOpen(true)} className="flex items-center gap-2 px-6 py-2 bg-transparent border border-[#333] text-white rounded hover:bg-[#222] transition-colors">
+        <div className="flex flex-wrap gap-2 sm:gap-4 w-full sm:w-auto">
+          <button onClick={() => setServicesModalOpen(true)} className="flex items-center justify-center gap-2 px-4 sm:px-6 py-2 bg-transparent border border-[#333] text-white rounded hover:bg-[#222] transition-colors flex-1 sm:flex-none">
             <span className="text-xs font-bold uppercase tracking-wider">Manage Services</span>
           </button>
-          <button onClick={() => { setSelectedEvent(null); setEventModalOpen(true); }} className="flex items-center gap-2 px-6 py-2 bg-white text-black rounded hover:bg-gray-200 transition-colors">
+          <button onClick={() => { setSelectedEvent(null); setEventModalOpen(true); }} className="flex items-center justify-center gap-2 px-4 sm:px-6 py-2 bg-white text-black rounded hover:bg-gray-200 transition-colors flex-1 sm:flex-none">
             <span className="text-xs font-bold uppercase tracking-wider">+ New Event</span>
           </button>
         </div>
       </div>
 
       {/* Events List Container */}
-      <div className="bg-[#050505] rounded-xl border border-[#222] p-6 min-h-[500px]">
-        <div className="flex flex-wrap gap-6">
+      <div className="bg-[#050505] rounded-xl border border-[#222] p-3 sm:p-6 min-h-[300px]">
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 sm:gap-6">
         {(!visibleEvents || visibleEvents.length === 0) && (
           <div className="col-span-full py-12 text-center text-[#A1A1A1] bg-[#111] rounded-xl border border-[#222]">
             No events found for this period.

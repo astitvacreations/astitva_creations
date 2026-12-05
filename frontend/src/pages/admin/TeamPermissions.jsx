@@ -157,23 +157,23 @@ export default function TeamPermissions() {
           </h2>
           <p className="text-[#A1A1A1] mt-1">Manage team members and their access levels.</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <button
             onClick={() => {
               setPartnerEditingId(null);
               setPartnerFormData({ name: '', percentage: 0 });
               setIsPartnerModalOpen(true);
             }}
-            className="flex items-center gap-2 px-6 py-3 bg-[#222] text-white font-bold uppercase tracking-wider rounded-lg hover:bg-[#333] transition-colors border border-[#333]"
+            className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-4 sm:px-6 py-2.5 sm:py-3 bg-[#222] text-white font-bold uppercase tracking-wider rounded-lg hover:bg-[#333] transition-colors border border-[#333] text-xs sm:text-sm"
           >
-            <Plus className="w-5 h-5 text-[var(--color-gold)]" />
+            <Plus className="w-4 h-4 sm:w-5 sm:h-5 text-[var(--color-gold)]" />
             Add Partner
           </button>
           <button
             onClick={() => handleOpenModal()}
-            className="flex items-center gap-2 px-6 py-3 bg-[var(--color-gold)] text-black font-bold uppercase tracking-wider rounded-lg hover:bg-white transition-colors"
+            className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-4 sm:px-6 py-2.5 sm:py-3 bg-[var(--color-gold)] text-black font-bold uppercase tracking-wider rounded-lg hover:bg-white transition-colors text-xs sm:text-sm"
           >
-            <Plus className="w-5 h-5" />
+            <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
             Add Member
           </button>
         </div>

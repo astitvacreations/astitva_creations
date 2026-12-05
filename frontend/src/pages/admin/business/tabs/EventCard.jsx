@@ -48,7 +48,7 @@ export default function EventCard({
 
   return (
     <>
-      <div className="bg-[#0f0f11] border border-[#222] hover:border-[#333] rounded-2xl overflow-hidden flex flex-col p-5 relative w-full md:w-[380px] transition-all shadow-xl">
+      <div className="bg-[#0f0f11] border border-[#222] hover:border-[#333] rounded-2xl overflow-hidden flex flex-col p-4 sm:p-5 relative w-full transition-all shadow-xl">
         
         {/* 1. Header: Customer Name + Status Badge + Edit */}
         <div className="flex justify-between items-start gap-2 mb-2">

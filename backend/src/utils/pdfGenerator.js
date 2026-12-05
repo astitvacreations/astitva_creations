@@ -89,9 +89,9 @@ export const generateQuotationPDF = (quote) => {
         const mainEventName = mainEvent.toUpperCase();
         
         doc.fillColor(COLOR_GOLD)
-           .fontSize(12)
+           .fontSize(10.5)
            .font('TheSeasons')
-           .text('Premium', doc.page.width - 300, headerY, { align: 'right', width: 250 });
+           .text('Wedding Photography and Videography', doc.page.width - 330, headerY, { align: 'right', width: 280 });
            
         doc.fontSize(28)
            .font('TheSeasons')
@@ -1172,27 +1172,19 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       const headerBlockW = 340;
       const headerBlockX = doc.page.width - 50 - headerBlockW;
       const mainHeaderTitle = isAgreement ? 'FINAL AGREEMENT' : 'QUOTATION';
-      const versionSubtitle = isAgreement
-        ? `Agreement Version ${versionTag}`
-        : `Quotation Version ${versionTag}`;
       const docUniqueId = isAgreement
         ? (targetVersion.agreementId || targetVersion.quotationId || `AGR-${String(event._id || '').slice(-6).toUpperCase()}`)
         : (targetVersion.quotationId || `QTN-${String(event._id || '').slice(-6).toUpperCase()}`);
 
       doc.fillColor(COLOR_GOLD)
-         .fontSize(11)
+         .fontSize(10.5)
          .font('TheSeasons')
-         .text('Premium', headerBlockX, 38, { align: 'right', width: headerBlockW });
+         .text('Wedding Photography and Videography', headerBlockX, 40, { align: 'right', width: headerBlockW });
 
       doc.fillColor(COLOR_GOLD)
          .font('TheSeasons')
          .fontSize(22)
-         .text(mainHeaderTitle, headerBlockX, 53, { align: 'right', width: headerBlockW });
-
-      doc.fillColor(COLOR_GOLD)
-         .font('Montserrat')
-         .fontSize(9.5)
-         .text(versionSubtitle, headerBlockX, 82, { align: 'right', width: headerBlockW });
+         .text(mainHeaderTitle, headerBlockX, 56, { align: 'right', width: headerBlockW });
 
       const quoteCreatedDate = targetVersion.createdAt
         ? new Date(targetVersion.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-')
@@ -1216,9 +1208,9 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       doc.fontSize(8.5)
          .font('Montserrat')
          .fillColor(COLOR_GRAY)
-         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, headerBlockX, 99, { align: 'right', width: headerBlockW });
+         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, headerBlockX, 88, { align: 'right', width: headerBlockW });
 
-      const headerDividerY = 134;
+      const headerDividerY = 132;
       doc.moveTo(50, headerDividerY).lineTo(doc.page.width - 50, headerDividerY).lineWidth(0.5).stroke(COLOR_GOLD);
 
       // Subtitle strip
@@ -1648,7 +1640,51 @@ export const generatePaymentReceiptPDF = (payment, event, studioInfo = {}) => {
       currentY += cardHeight + 15;
 
       // --- 3. CLIENT & EVENT DETAILS CARD ---
-      const clientBoxHeight = 74;
+      const toTitleCase = (str) =>
+        String(str || '')
+          .toLowerCase()
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+
+      const versionsArr = Array.isArray(event.versions) ? event.versions : [];
+      const activeVer =
+        versionsArr.find((v) => v.isAgreement || v.versionNumber === event.agreementVersionNumber) ||
+        versionsArr.find((v) => v.versionNumber === event.activeVersionNumber) ||
+        versionsArr[versionsArr.length - 1] ||
+        null;
+
+      const linkedQuote = event.quoteId && typeof event.quoteId === 'object' ? event.quoteId : null;
+      const rawSubNames = [];
+      if (activeVer && Array.isArray(activeVer.subEventList) && activeVer.subEventList.length > 0) {
+        activeVer.subEventList.forEach((se) => se?.name && rawSubNames.push(se.name));
+      } else if (Array.isArray(event.subEvents) && event.subEvents.length > 0) {
+        event.subEvents.forEach((se) => se?.name && rawSubNames.push(se.name));
+      } else if (linkedQuote && Array.isArray(linkedQuote.selectedEvents) && linkedQuote.selectedEvents.length > 0) {
+        linkedQuote.selectedEvents.forEach((n) => n && rawSubNames.push(n));
+      }
+
+      const uniqueSubNames = [...new Set(rawSubNames.map((n) => toTitleCase(String(n).trim())).filter(Boolean))];
+      const genericEventPlaceholder = /'s Event$/i.test(String(event.eventName || '').trim());
+      const receiptEventDisplay =
+        uniqueSubNames.length > 0
+          ? uniqueSubNames.slice(0, 3).join(', ')
+          : (!genericEventPlaceholder && event.eventName ? event.eventName : 'Wedding');
+
+      const candidateDates = [activeVer?.date, event.eventDate, linkedQuote?.eventDate];
+      let shootDateStr = 'N/A';
+      const createdTimeMs = event.createdAt ? new Date(event.createdAt).getTime() : null;
+      for (const rawD of candidateDates) {
+        if (!rawD) continue;
+        const parsed = new Date(rawD);
+        const isAutoDefault = createdTimeMs && Math.abs(parsed.getTime() - createdTimeMs) < 15000 && rawD === event.eventDate;
+        if (!isNaN(parsed.getTime()) && !isAutoDefault) {
+          shootDateStr = parsed.toLocaleDateString('en-GB').replace(/\//g, '-');
+          break;
+        }
+      }
+
+      doc.font('TheSeasons').fontSize(9.5);
+      const eventOccasionH = doc.heightOfString(receiptEventDisplay, { width: 145 });
+      const clientBoxHeight = Math.max(74, 54 + eventOccasionH);
       doc.rect(40, currentY, doc.page.width - 80, clientBoxHeight).fill(COLOR_GOLD_CARD);
       doc.rect(40, currentY, doc.page.width - 80, clientBoxHeight).lineWidth(0.5).stroke(COLOR_GOLD_BORDER);
 
@@ -1661,17 +1697,17 @@ export const generatePaymentReceiptPDF = (payment, event, studioInfo = {}) => {
       doc.fillColor(COLOR_GOLD_LIGHT).fontSize(9.5).font('Montserrat').text(event.customerName || 'Client', col1X, currentY + 22, { width: 130 });
 
       // Phone
-      doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('PHONE NUMBER', col1X, currentY + 40);
-      doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8.5).font('Montserrat').text(event.phone || 'N/A', col1X, currentY + 52);
+      doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('PHONE NUMBER', col1X, currentY + 42);
+      doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8.5).font('Montserrat').text(event.phone || 'N/A', col1X, currentY + 54);
 
-      // Event Name
+      // Event Name (Ceremony / Event)
       doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('EVENT / OCCASION', col2X, currentY + 10);
-      doc.fillColor(COLOR_GOLD).fontSize(9.5).font('TheSeasons').text(event.eventName || 'Event Celebration', col2X, currentY + 22, { width: 145 });
+      doc.fillColor(COLOR_GOLD).fontSize(9.5).font('TheSeasons').text(receiptEventDisplay, col2X, currentY + 22, { width: 145 });
 
       // Shoot Date
-      const shootDateStr = event.eventDate ? new Date(event.eventDate).toLocaleDateString('en-IN') : 'TBD';
-      doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('SHOOT DATE', col2X, currentY + 40);
-      doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8.5).font('Montserrat').text(shootDateStr, col2X, currentY + 52);
+      const shootDateY = Math.max(currentY + 42, currentY + 24 + eventOccasionH + 6);
+      doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('SHOOT DATE', col2X, shootDateY);
+      doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8.5).font('Montserrat').text(shootDateStr, col2X, shootDateY + 12);
 
       // Receiver Officer
       doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('AUTHORIZED COLLECTOR', col3X, currentY + 10);
@@ -1679,8 +1715,8 @@ export const generatePaymentReceiptPDF = (payment, event, studioInfo = {}) => {
 
       // Destination Label
       if (payment.receiverAccountLabel) {
-        doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('ACCOUNT LABEL', col3X, currentY + 40);
-        doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8).font('Montserrat').text(payment.receiverAccountLabel, col3X, currentY + 52, { width: 150 });
+        doc.fillColor(COLOR_GOLD_MUTED).fontSize(7.5).font('Montserrat').text('ACCOUNT LABEL', col3X, currentY + 42);
+        doc.fillColor(COLOR_GOLD_LIGHT).fontSize(8).font('Montserrat').text(payment.receiverAccountLabel, col3X, currentY + 54, { width: 150 });
       }
 
       currentY += clientBoxHeight + 18;

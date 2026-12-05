@@ -455,7 +455,7 @@ export const updateEventPayment = async (req, res) => {
 export const deleteEventPayment = async (req, res) => {
   try {
     const { id, paymentId } = req.params;
-    const event = await Event.findById(id);
+    const event = await Event.findById(id).populate('quoteId');
     if (!event) {
       return res.status(404).json({ success: false, message: 'Event not found' });
     }
@@ -503,8 +503,8 @@ export const getPaymentReceiptPDF = async (req, res) => {
   try {
     const { paymentId } = req.params;
 
-    // Search in Event first
-    let event = await Event.findOne({ 'payments.paymentId': paymentId });
+    // Search in Event first (populate quoteId so receipt always has fallback event types & shoot date)
+    let event = await Event.findOne({ 'payments.paymentId': paymentId }).populate('quoteId');
     let payment = null;
 
     if (event) {
@@ -528,7 +528,8 @@ export const getPaymentReceiptPDF = async (req, res) => {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="Receipt_${payment.receiptNumber || payment.paymentId}.pdf"`,
-      'Content-Length': pdfBuffer.length
+      'Content-Length': pdfBuffer.length,
+      'Cache-Control': 'no-store, no-cache, must-revalidate, private'
     });
 
     res.end(pdfBuffer);
@@ -545,7 +546,7 @@ export const getPaymentReceiptPDF = async (req, res) => {
 export const resendPaymentReceipt = async (req, res) => {
   try {
     const { id, paymentId } = req.params;
-    const event = await Event.findById(id);
+    const event = await Event.findById(id).populate('quoteId');
     if (!event) {
       return res.status(404).json({ success: false, message: 'Event not found' });
     }

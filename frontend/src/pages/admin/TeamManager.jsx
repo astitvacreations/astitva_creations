@@ -382,17 +382,17 @@ export default function TeamManager() {
   });
 
   return (
-    <div className="min-h-screen bg-[#050505] text-white p-4 md:p-8 font-body">
+    <div className="min-h-screen bg-[#050505] text-white p-1 sm:p-4 lg:p-6 font-body">
       
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6 sm:mb-8">
         <div>
           <div className="flex items-center gap-3">
-            <span className="p-3 bg-[var(--color-gold)]/10 text-[var(--color-gold)] border border-[var(--color-gold)]/30 rounded-xl">
-              <Users className="w-6 h-6" />
+            <span className="p-2.5 sm:p-3 bg-[var(--color-gold)]/10 text-[var(--color-gold)] border border-[var(--color-gold)]/30 rounded-xl shrink-0">
+              <Users className="w-5 h-5 sm:w-6 sm:h-6" />
             </span>
             <div>
-              <h1 className="text-2xl font-heading font-bold uppercase tracking-wider text-white">
+              <h1 className="text-xl sm:text-2xl font-heading font-bold uppercase tracking-wider text-white">
                 Team & Crew Management
               </h1>
               <p className="text-xs text-[#888] mt-0.5">
@@ -403,8 +403,8 @@ export default function TeamManager() {
         </div>
 
         {/* Tab Switcher & Primary Action */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex bg-[#121214] border border-[#26262a] rounded-xl p-1 shadow-inner">
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+          <div className="flex flex-wrap bg-[#121214] border border-[#26262a] rounded-xl p-1 shadow-inner w-full sm:w-auto">
             <button
               onClick={() => setActiveTab('crew')}
               className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all flex items-center gap-2 ${

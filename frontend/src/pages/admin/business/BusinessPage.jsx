@@ -30,26 +30,26 @@ export default function BusinessPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <h1 className="text-3xl font-heading text-white">Business Management</h1>
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+        <h1 className="text-2xl sm:text-3xl font-heading text-white">Business Management</h1>
         
         {/* Filters */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative">
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+          <div className="relative w-full sm:w-64">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A1A1A1]" />
             <input 
               type="text" 
               placeholder="Search customer, phone..." 
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="pl-10 pr-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] transition-colors w-64"
+              className="pl-10 pr-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] transition-colors w-full"
             />
           </div>
           
           <select 
             value={period} 
             onChange={(e) => setPeriod(e.target.value)}
-            className="px-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] transition-colors"
+            className="w-full sm:w-auto px-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] transition-colors"
           >
             <option value="all">ALL TIME</option>
             <option value="week">THIS WEEK</option>
@@ -58,19 +58,19 @@ export default function BusinessPage() {
           </select>
 
           {period === 'custom' && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <input 
                 type="date" 
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="px-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)]"
+                className="flex-1 sm:flex-none px-3 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] [color-scheme:dark]"
               />
               <span className="text-[#A1A1A1]">-</span>
               <input 
                 type="date" 
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="px-4 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)]"
+                className="flex-1 sm:flex-none px-3 py-2 bg-[#111] border border-[#222] rounded-lg text-white focus:outline-none focus:border-[var(--color-gold)] [color-scheme:dark]"
               />
             </div>
           )}

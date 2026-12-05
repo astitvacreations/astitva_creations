@@ -789,10 +789,10 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 px-6 pt-3 border-b border-[#222] bg-[#0e0e10]">
+        <div className="flex items-center gap-2 px-4 sm:px-6 pt-3 border-b border-[#222] bg-[#0e0e10] overflow-x-auto no-scrollbar shrink-0">
           <button
             onClick={() => setActiveTab('history')}
-            className={`px-4 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 ${
+            className={`px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap ${
               activeTab === 'history'
                 ? 'border-[var(--color-gold)] text-[var(--color-gold)]'
                 : 'border-transparent text-[#888] hover:text-white'
@@ -853,7 +853,7 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
             /* TAB 1: QUOTATION REVISIONS TIMELINE                          */
             /* ============================================================ */
             <div className="space-y-4">
-              <div className="flex justify-between items-center mb-2">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-2">
                 <div>
                   <h4 className="text-sm font-heading font-bold text-white uppercase tracking-wider">
                     Progressive Quotations Timeline
@@ -867,7 +867,7 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                     populateRevisionDefaults(eventData);
                     setActiveTab('new-revision');
                   }}
-                  className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c29d2b] text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 shadow"
+                  className="px-4 py-2 bg-[var(--color-gold)] hover:bg-[#c29d2b] text-black text-xs font-bold uppercase tracking-wider rounded-lg transition-colors flex items-center gap-1.5 shadow w-full sm:w-auto justify-center shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   New Revision (Quotation {nextVerNumber})
@@ -898,7 +898,7 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                     >
                       {/* Top Bar of Snapshot Card */}
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#222]/80">
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                           <span className={`px-3 py-1 rounded-md text-xs font-bold uppercase tracking-wider font-mono ${
                             isAgreement
                               ? 'bg-green-500 text-black'

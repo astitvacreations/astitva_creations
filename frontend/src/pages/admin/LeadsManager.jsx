@@ -212,8 +212,8 @@ export default function LeadsManager() {
             </div>
 
             {/* Filters */}
-            <div className="flex flex-wrap gap-3 w-full md:w-auto items-center justify-end">
-              <div className="flex flex-col sm:flex-row gap-2 items-center w-full md:w-auto mr-4 sm:border-r border-[#333] sm:pr-4">
+            <div className="flex flex-wrap gap-3 w-full md:w-auto items-center justify-start md:justify-end">
+              <div className="flex flex-col sm:flex-row gap-2 items-center w-full sm:w-auto sm:mr-2 sm:border-r border-[#333] sm:pr-4">
                 <Calendar className="w-4 h-4 text-[var(--color-gold)] hidden sm:block" />
                 <input 
                   type="date" 

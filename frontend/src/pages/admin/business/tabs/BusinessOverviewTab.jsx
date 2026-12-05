@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { DollarSign, AlertCircle, TrendingDown, TrendingUp, Plus, Trash2 } from 'lucide-react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import LoadingScreen from '../../../../components/LoadingScreen';
 import ExpenseModal from './ExpenseModal';
 
@@ -96,11 +96,13 @@ export default function BusinessOverviewTab({ filter }) {
   const netProfit = Number(overview.netProfit ?? (amountReceived - totalExpenses)) || 0;
 
   const chartData = [
-    { name: 'Amount Received', value: Math.max(0, amountReceived), color: '#10b981' },
-    { name: 'Pending Amount', value: Math.max(0, pendingAmount), color: '#eab308' },
-    { name: 'Total Expenses', value: Math.max(0, totalExpenses), color: '#ef4444' },
-    { name: 'Net Profit', value: Math.max(0, netProfit), color: '#3b82f6' }
-  ].filter(item => item.value > 0);
+    { name: 'Total Business', shortName: 'Total', value: totalBusiness, color: '#34d399' },
+    { name: 'Amount Received', shortName: 'Received', value: amountReceived, color: '#22c55e' },
+    { name: 'Pending Amount', shortName: 'Pending', value: pendingAmount, color: '#eab308' },
+    { name: 'Total Expenses', shortName: 'Expenses', value: totalExpenses, color: '#ef4444' },
+    { name: 'Gross Amount', shortName: 'Gross', value: grossAmount, color: '#22d3ee' },
+    { name: 'Net Profit', shortName: 'Net Profit', value: netProfit, color: '#3b82f6' }
+  ];
 
   return (
     <div className="space-y-8">
@@ -181,55 +183,63 @@ export default function BusinessOverviewTab({ filter }) {
         </div>
       </div>
 
-      <div className="bg-[#111] border border-[#222] rounded-xl p-6">
-        {/* Chart */}
-        <div className="flex flex-col md:flex-row gap-8">
-          <div className="flex-1">
+      <div className="bg-[#111] border border-[#222] rounded-xl p-4 sm:p-6">
+        {/* Bar Graph Financial Breakdown */}
+        <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">
+          <div className="lg:w-72 shrink-0">
             <h3 className="text-lg font-bold text-white uppercase tracking-wider">Financial Breakdown</h3>
-            <p className="text-[#A1A1A1] text-xs mt-2 mb-8">Visual representation of earnings and expenses for the current view.</p>
-            <div className="space-y-4">
+            <p className="text-[#A1A1A1] text-xs mt-2 mb-6">Visual representation of earnings, margins, and expenses for the current view.</p>
+            <div className="space-y-3.5">
               {chartData.map((item, index) => (
                 <div key={index} className="flex justify-between items-center text-sm">
                   <div className="flex items-center gap-2 text-[#A1A1A1]">
-                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }}></span>
-                    {item.name}
+                    <span className="w-3 h-3 rounded-sm shrink-0" style={{ backgroundColor: item.color }}></span>
+                    <span>{item.name}</span>
                   </div>
                   <span className="font-bold text-white">{formatCurrency(item.value)}</span>
                 </div>
               ))}
             </div>
           </div>
-          <div className="h-64 min-h-[250px] flex-1">
-            {chartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%" minHeight={250}>
-                <PieChart>
-                  <Pie
-                    data={chartData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={70}
-                    outerRadius={100}
-                    paddingAngle={2}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {chartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip 
-                    formatter={(value) => formatCurrency(value)}
-                    contentStyle={{ backgroundColor: '#111', borderColor: '#222', color: '#fff', borderRadius: '8px' }}
-                    itemStyle={{ color: '#fff' }}
-                  />
-                  <Legend verticalAlign="bottom" height={36} iconType="square" wrapperStyle={{ fontSize: '12px', color: '#A1A1A1' }} />
-                </PieChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full flex items-center justify-center text-[#A1A1A1]">
-                No financial data to display for this period
-              </div>
-            )}
+          <div className="h-72 sm:h-80 min-h-[280px] flex-1 min-w-0">
+            <ResponsiveContainer width="100%" height="100%" minHeight={280}>
+              <BarChart data={chartData} margin={{ top: 12, right: 12, left: 4, bottom: 8 }}>
+                <CartesianGrid stroke="#222" strokeDasharray="3 3" vertical={false} />
+                <XAxis
+                  dataKey="shortName"
+                  tick={{ fill: '#A1A1A1', fontSize: 11 }}
+                  axisLine={{ stroke: '#333' }}
+                  tickLine={false}
+                  interval={0}
+                />
+                <YAxis
+                  tick={{ fill: '#A1A1A1', fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={56}
+                  tickFormatter={(val) => {
+                    const abs = Math.abs(val);
+                    const sign = val < 0 ? '-' : '';
+                    if (abs >= 100000) return `${sign}₹${(abs / 100000).toFixed(1).replace(/\.0$/, '')}L`;
+                    if (abs >= 1000) return `${sign}₹${Math.round(abs / 1000)}k`;
+                    return `${sign}₹${abs}`;
+                  }}
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+                  formatter={(value, _name, props) => [formatCurrency(value), props?.payload?.name || 'Amount']}
+                  labelFormatter={(_label, payload) => payload?.[0]?.payload?.name || _label}
+                  contentStyle={{ backgroundColor: '#111', borderColor: '#333', color: '#fff', borderRadius: '8px' }}
+                  itemStyle={{ color: '#fff' }}
+                  labelStyle={{ color: '#D4AF37', fontWeight: 700, marginBottom: '4px' }}
+                />
+                <Bar dataKey="value" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                  {chartData.map((entry, index) => (
+                    <Cell key={`bar-${index}`} fill={entry.color} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>
@@ -257,8 +267,8 @@ export default function BusinessOverviewTab({ filter }) {
       </div>
 
       {/* Expenditures Ledger (Studio & Shoot Expenses) */}
-      <div className="bg-[#111] border border-[#222] rounded-xl p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
+      <div className="bg-[#111] border border-[#222] rounded-xl p-4 sm:p-6">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-6">
           <div>
             <h3 className="text-sm font-bold text-white uppercase tracking-wider">Expenditures</h3>
             <p className="text-[11px] text-[#A1A1A1] mt-1">
@@ -267,9 +277,9 @@ export default function BusinessOverviewTab({ filter }) {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
             {/* Expense Type Filter */}
-            <div className="inline-flex bg-[#0a0a0a] border border-[#262626] rounded-md p-0.5">
+            <div className="flex flex-wrap bg-[#0a0a0a] border border-[#262626] rounded-md p-0.5 w-full sm:w-auto">
               {[
                 { key: 'BOTH', label: 'Both' },
                 { key: 'STUDIO', label: 'Studio Expenditures' },
@@ -279,7 +289,7 @@ export default function BusinessOverviewTab({ filter }) {
                   key={opt.key}
                   type="button"
                   onClick={() => setExpenseTypeFilter(opt.key)}
-                  className={`px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded transition-colors ${
+                  className={`flex-1 sm:flex-none px-2.5 sm:px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider rounded transition-colors whitespace-nowrap ${
                     expenseTypeFilter === opt.key
                       ? 'bg-[var(--color-gold)] text-black'
                       : 'text-[#A1A1A1] hover:text-white'
@@ -291,13 +301,13 @@ export default function BusinessOverviewTab({ filter }) {
             </div>
 
             {/* Date Range Filter */}
-            <div className="flex items-center gap-2 bg-[#0a0a0a] border border-[#262626] rounded-md px-2.5 py-1">
+            <div className="flex flex-wrap items-center gap-2 bg-[#0a0a0a] border border-[#262626] rounded-md px-2.5 py-1.5 w-full sm:w-auto">
               <input
                 type="date"
                 value={expStartDate}
                 onChange={(e) => setExpStartDate(e.target.value)}
                 aria-label="Expense start date"
-                className="bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
+                className="flex-1 sm:flex-none bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
               />
               <span className="text-[10px] text-[#666] uppercase">to</span>
               <input
@@ -305,7 +315,7 @@ export default function BusinessOverviewTab({ filter }) {
                 value={expEndDate}
                 onChange={(e) => setExpEndDate(e.target.value)}
                 aria-label="Expense end date"
-                className="bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
+                className="flex-1 sm:flex-none bg-transparent text-xs text-white focus:outline-none [color-scheme:dark]"
               />
               {(expStartDate || expEndDate) && (
                 <button
@@ -323,7 +333,7 @@ export default function BusinessOverviewTab({ filter }) {
 
             <button 
               onClick={() => setExpenseModalOpen(true)}
-              className="px-4 py-2 bg-white text-black text-xs font-bold uppercase tracking-widest rounded-md hover:bg-gray-200 transition-colors"
+              className="w-full sm:w-auto px-4 py-2 bg-white text-black text-xs font-bold uppercase tracking-widest rounded-md hover:bg-gray-200 transition-colors"
             >
               Add Expense
             </button>

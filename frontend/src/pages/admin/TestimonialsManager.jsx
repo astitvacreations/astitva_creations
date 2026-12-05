@@ -55,15 +55,15 @@ export default function TestimonialsManager() {
 
   return (
     <div>
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 sm:mb-8">
         <div>
-          <h1 className="text-3xl font-heading text-[var(--color-gold)] mb-2">Testimonials Manager</h1>
-          <p className="text-[#A1A1A1]">Manage client reviews shown on the Home Page.</p>
+          <h1 className="text-2xl sm:text-3xl font-heading text-[var(--color-gold)] mb-1 sm:mb-2">Testimonials Manager</h1>
+          <p className="text-[#A1A1A1] text-sm">Manage client reviews shown on the Home Page.</p>
         </div>
         {!isEditing && (
           <button
             onClick={() => setIsEditing(true)}
-            className="flex items-center gap-2 px-6 py-3 bg-[var(--color-gold)] text-black font-bold uppercase tracking-widest text-xs hover:bg-white transition-colors"
+            className="flex items-center gap-2 px-5 py-2.5 sm:px-6 sm:py-3 bg-[var(--color-gold)] text-black font-bold uppercase tracking-widest text-xs hover:bg-white transition-colors w-full sm:w-auto justify-center"
           >
             <Plus className="w-4 h-4" /> Add Testimonial
           </button>
@@ -71,7 +71,7 @@ export default function TestimonialsManager() {
       </div>
 
       {isEditing ? (
-        <div className="bg-[#111] border border-[#222] p-8 mb-8">
+        <div className="bg-[#111] border border-[#222] p-4 sm:p-8 mb-8">
           <div className="flex justify-between items-center mb-6">
             <h2 className="text-xl font-heading text-[var(--color-gold)]">
               {currentTestimonial ? 'Edit Testimonial' : 'Add New Testimonial'}
