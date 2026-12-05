@@ -83,8 +83,9 @@ export default function BusinessOverviewTab({ filter }) {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 2
-    }).format(amount);
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0
+    }).format(Math.round(amount));
   };
 
   const amountReceived = Number(overview.amountReceived) || Math.max(0, (Number(overview.totalBusiness) || 0) - (Number(overview.pendingAmount ?? overview.totalPending) || 0));

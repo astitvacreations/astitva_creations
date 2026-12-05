@@ -5,11 +5,14 @@ export default function ViewExpensesModal({ isOpen, onClose, expenses, onEdit, o
   if (!isOpen) return null;
 
   const formatCurrency = (amount) => {
+    const num = Number(amount);
+    if (isNaN(num)) return '₹0';
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 2
-    }).format(amount);
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0
+    }).format(Math.round(num));
   };
 
   return (

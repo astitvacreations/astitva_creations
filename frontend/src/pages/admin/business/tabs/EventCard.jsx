@@ -31,6 +31,14 @@ export default function EventCard({
     .filter((e) => String(e.referenceId?._id || e.referenceId || '') === String(event._id))
     .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const status = event.status || 'PENDING';
+  const versions = Array.isArray(event.versions) ? event.versions : [];
+  const activeVersion =
+    versions.find((v) => v.isAgreement || v.versionNumber === event.agreementVersionNumber) ||
+    versions.find((v) => v.versionNumber === event.activeVersionNumber) ||
+    versions[versions.length - 1];
+  const activeUniqueId = activeVersion
+    ? (activeVersion.isAgreement ? (activeVersion.agreementId || activeVersion.quotationId) : activeVersion.quotationId)
+    : '';
 
   const statusColorClass = 
     status === 'CONFIRMED' ? 'text-emerald-400 bg-emerald-950/60 border-emerald-500/30' :
@@ -60,6 +68,11 @@ export default function EventCard({
               ) : (
                 <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#1a1a1a] text-[var(--color-gold)] border border-[var(--color-gold)]/30 font-mono">
                   Quotation {event.activeQuotationNumber || '1'}
+                </span>
+              )}
+              {activeUniqueId && (
+                <span className="px-2 py-0.5 rounded text-[10px] font-mono tracking-wider bg-[#18181b] text-[#A1A1A1] border border-[#2c2c30]" title="Unique Document ID">
+                  {activeUniqueId}
                 </span>
               )}
             </div>

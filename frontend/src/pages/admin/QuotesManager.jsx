@@ -40,7 +40,19 @@ export default function QuotesManager() {
   };
 
   const filteredBookings = bookings.filter(b => {
-    const matchesSearch = (b.customerName || '').toLowerCase().includes(search.toLowerCase()) || b._id.toLowerCase().includes(search.toLowerCase());
+    const q = search.trim().toLowerCase();
+    const matchedEvt = findMatchedEventForBooking(b, eventsList);
+    const versions = matchedEvt?.versions?.length ? matchedEvt.versions : (b.versions || []);
+    const allIds = [
+      b._id,
+      b.activeUniqueId,
+      ...(b.versionIds || []),
+      ...versions.flatMap(v => [v.quotationId, v.agreementId])
+    ].filter(Boolean).map(id => String(id).toLowerCase());
+
+    const matchesSearch = !q
+      || (b.customerName || '').toLowerCase().includes(q)
+      || allIds.some(id => id.includes(q));
     const matchesDate = (startDate || endDate) ? isWithinDateRange(b.createdAt) : true;
     return matchesSearch && matchesDate;
   });
@@ -219,6 +231,56 @@ export default function QuotesManager() {
 
       return false;
     }) || null;
+  };
+
+  // Resolve active Agreement (if finalized) or active Quotation details for accurate row/discount display
+  const resolveActiveQuoteData = (booking) => {
+    const matchedEvt = findMatchedEventForBooking(booking, eventsList);
+    const versions = matchedEvt?.versions?.length ? matchedEvt.versions : (booking.versions || []);
+    const agreementNum = matchedEvt?.agreementVersionNumber ?? booking.agreementVersionNumber ?? null;
+    const activeNum = matchedEvt?.activeVersionNumber ?? booking.activeVersionNumber ?? 1;
+
+    const activeVer = versions.length > 0
+      ? (versions.find(v => v.isAgreement || (agreementNum && v.versionNumber === agreementNum))
+        || versions.find(v => v.versionNumber === activeNum)
+        || versions[versions.length - 1])
+      : null;
+
+    if (!activeVer) {
+      return {
+        matchedEvt,
+        activeVer: null,
+        versionsCount: versions.length || 1,
+        agreementVersionNumber: agreementNum,
+        activeQuotationNumber: booking.activeQuotationNumber || '1',
+        activeUniqueId: booking.activeUniqueId || '',
+        selectedEvents: booking.selectedEvents || booking.subServices || [],
+        estimatedPrice: Number(booking.estimatedPrice || 0),
+        discountType: booking.discountType || 'amount',
+        discountValue: Number(booking.discountValue || 0),
+        discount: Number(booking.discount || 0),
+      };
+    }
+
+    const subEventNames = (activeVer.subEventList || []).map(se => se.name).filter(Boolean);
+    const gross = Number(activeVer.totalAmount || 0) || Number(booking.estimatedPrice || 0);
+    const discType = activeVer.discountType || (Number(activeVer.discountPercentage || 0) > 0 && !(activeVer.discount > 0) ? 'percentage' : 'amount');
+    const discAmt = Number(activeVer.discount || 0);
+    const discPct = Number(activeVer.discountPercentage || 0);
+
+    return {
+      matchedEvt,
+      activeVer,
+      versionsCount: versions.length || 1,
+      agreementVersionNumber: agreementNum || (activeVer.isAgreement ? activeVer.versionNumber : null),
+      activeQuotationNumber: activeVer.quotationNumber || String(activeVer.versionNumber || 1),
+      activeUniqueId: activeVer.isAgreement ? (activeVer.agreementId || activeVer.quotationId || '') : (activeVer.quotationId || ''),
+      selectedEvents: subEventNames.length > 0 ? subEventNames : (booking.selectedEvents || booking.subServices || []),
+      estimatedPrice: gross,
+      discountType: discType,
+      discountValue: discType === 'percentage' && discPct > 0 ? discPct : discAmt,
+      discount: discAmt,
+    };
   };
 
   const handleOpenQuotationsForBooking = async (booking) => {
@@ -2040,7 +2102,7 @@ export default function QuotesManager() {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#777]" />
               <input 
                 type="text" 
-                placeholder="Search by client name or ID..."
+                placeholder="Search by client name, Lead ID, Quotation/Agreement ID..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#1a1a1a] border border-[#333] pl-10 pr-4 py-2 text-sm text-white focus:outline-none focus:border-[var(--color-gold)] transition-colors rounded-sm"
@@ -2090,21 +2152,29 @@ export default function QuotesManager() {
               </thead>
               <tbody>
                 {filteredBookings.map(booking => {
-                  const eventsList = booking.selectedEvents || booking.subServices || [];
+                  const resolved = resolveActiveQuoteData(booking);
+                  const eventsList = resolved.selectedEvents;
+                  const netPrice = Math.max(0, resolved.estimatedPrice - resolved.discount);
+                  const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
                   return (
                     <tr key={booking._id} className="border-b border-[#222] hover:bg-[#1a1a1a]/50 transition-colors">
                       <td className="p-4 text-[#777] font-mono text-xs">{booking._id.slice(-6).toUpperCase()}</td>
                       <td className="p-4 font-semibold text-white">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{booking.customerName}</span>
-                          {booking.agreementVersionNumber ? (
+                          {resolved.agreementVersionNumber ? (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-green-950/70 text-green-400 border border-green-500/30 flex items-center gap-1 font-mono">
                               <Award className="w-2.5 h-2.5" />
-                              ★ Agreement {booking.agreementVersionNumber > 1 ? booking.agreementVersionNumber : ''}
+                              ★ Agreement {resolved.agreementVersionNumber > 1 ? resolved.agreementVersionNumber : ''}
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-[#1a1a1a] text-[var(--color-gold)] border border-[var(--color-gold)]/30 font-mono">
-                              Quotation {booking.activeQuotationNumber || '1'}
+                              Quotation {resolved.activeQuotationNumber}
+                            </span>
+                          )}
+                          {resolved.activeUniqueId && (
+                            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono tracking-wider bg-[#18181b] text-[#aaa] border border-[#2d2d32]" title="Unique Document ID">
+                              {resolved.activeUniqueId}
                             </span>
                           )}
                         </div>
@@ -2113,18 +2183,18 @@ export default function QuotesManager() {
                       <td className="p-4 text-[#A1A1A1] text-xs font-mono">{booking.eventDate ? new Date(booking.eventDate).toLocaleDateString('en-GB') : 'N/A'}</td>
                       <td className="p-4 text-[#A1A1A1] max-w-[200px] truncate text-xs" title={eventsList.join(', ')}>{eventsList.join(', ') || 'N/A'}</td>
                       <td className="p-4 text-[var(--color-gold)] font-bold font-mono">
-                        {booking.discount > 0 ? (
+                        {resolved.discount > 0 ? (
                           <div className="flex flex-col">
-                            <span className="line-through text-xs text-[#555]">₹{booking.estimatedPrice?.toLocaleString()}/-</span>
+                            <span className="line-through text-xs text-[#555]">₹{resolved.estimatedPrice?.toLocaleString('en-IN')}/-</span>
                             <span>
-                              ₹{(booking.estimatedPrice - booking.discount)?.toLocaleString()}/-
-                              {booking.discountType === 'percentage' && (
-                                <span className="text-[10px] text-[#22c55e] font-bold block">(-{booking.discountValue}%)</span>
+                              ₹{netPrice.toLocaleString('en-IN')}/-
+                              {resolved.discountType === 'percentage' && resolved.discountValue > 0 && (
+                                <span className="text-[10px] text-[#22c55e] font-bold block">(-{resolved.discountValue}%)</span>
                               )}
                             </span>
                           </div>
                         ) : (
-                          `₹${booking.estimatedPrice?.toLocaleString()}/-`
+                          `₹${resolved.estimatedPrice?.toLocaleString('en-IN')}/-`
                         )}
                       </td>
                       <td className="p-4">
@@ -2153,7 +2223,7 @@ export default function QuotesManager() {
                           title="Progressive Quotation Versions & Final Agreement"
                         >
                           <FileText className="w-3.5 h-3.5" />
-                          <span>Quotes ({booking.versions?.length || 1})</span>
+                          <span>Quotes ({resolved.versionsCount})</span>
                         </button>
                         <button 
                           onClick={() => handleOpenEditor(booking)}
@@ -2164,9 +2234,15 @@ export default function QuotesManager() {
                         </button>
                         <button 
                           onClick={() => {
-                            setDiscountQuote(booking);
-                            setDiscountType(booking.discountType || 'amount');
-                            setDiscountValue(booking.discountValue ? booking.discountValue.toString() : '');
+                            setDiscountQuote({
+                              ...booking,
+                              estimatedPrice: resolved.estimatedPrice,
+                              targetLabel: resolved.agreementVersionNumber
+                                ? `Final Agreement ${resolved.agreementVersionNumber}`
+                                : `Quotation ${resolved.activeQuotationNumber}`
+                            });
+                            setDiscountType(resolved.discountType || 'amount');
+                            setDiscountValue(resolved.discountValue ? resolved.discountValue.toString() : '');
                           }}
                           className="p-1.5 text-[#A1A1A1] hover:text-[var(--color-gold)] hover:bg-[#333] rounded transition-colors" 
                           title="Apply Administrative Discount"
@@ -2174,9 +2250,16 @@ export default function QuotesManager() {
                           <Percent className="w-4 h-4" />
                         </button>
                         <button 
-                           onClick={() => window.open(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/bookings/${booking._id}/pdf`, '_blank')}
+                          onClick={() => {
+                            const pdfUrl = resolved.matchedEvt?._id
+                              ? (resolved.agreementVersionNumber
+                                ? `${apiBase}/events/${resolved.matchedEvt._id}/agreement.pdf`
+                                : `${apiBase}/events/${resolved.matchedEvt._id}/quotation-${resolved.activeQuotationNumber || '1'}.pdf`)
+                              : `${apiBase}/bookings/${booking._id}/pdf`;
+                            window.open(pdfUrl, '_blank');
+                          }}
                           className="p-1.5 text-[#A1A1A1] hover:text-[var(--color-gold)] hover:bg-[#333] rounded transition-colors" 
-                          title="Download Proposal PDF"
+                          title="Download Active Proposal / Agreement PDF"
                         >
                           <Download className="w-4 h-4" />
                         </button>
@@ -2499,7 +2582,9 @@ export default function QuotesManager() {
                 <div className="flex justify-between items-center border-b border-[#222] p-5 bg-[#0a0a0a]">
                   <div>
                     <h3 className="font-heading text-lg text-white">Apply Custom Discount</h3>
-                    <span className="text-[9px] text-[#555] uppercase tracking-widest block mt-0.5">Client: {discountQuote.customerName}</span>
+                    <span className="text-[9px] text-[#555] uppercase tracking-widest block mt-0.5">
+                      Client: {discountQuote.customerName}{discountQuote.targetLabel ? ` • ${discountQuote.targetLabel}` : ''}
+                    </span>
                   </div>
                   <button 
                     onClick={() => {

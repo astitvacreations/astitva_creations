@@ -225,7 +225,14 @@ export const getBusinessRentals = async (req, res) => {
 export const getBusinessEvents = async (req, res) => {
   try {
     const dateQuery = buildDateQuery(req, 'eventDate');
-    const searchCondition = buildSearchQuery(req);
+    const searchCondition = buildSearchQuery(req, [
+      'customerName',
+      'email',
+      'phone',
+      'eventName',
+      'versions.quotationId',
+      'versions.agreementId'
+    ]);
     const query = { ...dateQuery, ...searchCondition };
 
     // Only confirmed or completed events are displayed in Events tab

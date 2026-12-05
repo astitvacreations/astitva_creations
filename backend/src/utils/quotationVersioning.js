@@ -1,7 +1,13 @@
+import crypto from 'crypto';
+
 /**
  * Progressive Quotation Versioning & Snapshot Manager
  * Supports: Quotation 1 (Initial Quote), Quotation 2, Quotation 3, up to the Final Quotation (Agreement).
  */
+
+export const generateVersionUniqueId = (prefix = 'QTN') => {
+  return `${prefix}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+};
 
 /**
  * Normalizes deliverables, complimentaries, or addOns into [{ name: String, price: Number }]
@@ -156,6 +162,8 @@ export const ensureEventVersions = async (event) => {
     const initialVersion = {
       versionNumber: 1,
       quotationNumber: '1',
+      quotationId: generateVersionUniqueId('QTN'),
+      agreementId: '',
       versionName: 'Quotation 1 (Initial Quote)',
       note: event.notes || 'Initial event quotation',
       isAgreement: false,
@@ -188,7 +196,8 @@ export const ensureEventVersions = async (event) => {
     event.pendingAmount = financials.pendingAmount;
     modified = true;
   } else {
-    // Ensure all items have valid sequential numbers
+    // Ensure all items have valid sequential numbers and unique IDs
+    const seenIds = new Set();
     event.versions.forEach((v, idx) => {
       const seq = idx + 1;
       if (!v.versionNumber || v.versionNumber !== seq) {
@@ -199,6 +208,16 @@ export const ensureEventVersions = async (event) => {
         v.quotationNumber = String(seq);
         modified = true;
       }
+      if (!v.quotationId || seenIds.has(v.quotationId)) {
+        v.quotationId = generateVersionUniqueId('QTN');
+        modified = true;
+      }
+      seenIds.add(v.quotationId);
+      if (v.isAgreement && (!v.agreementId || seenIds.has(v.agreementId))) {
+        v.agreementId = generateVersionUniqueId('AGR');
+        modified = true;
+      }
+      if (v.agreementId) seenIds.add(v.agreementId);
       if (!v.versionName) {
         v.versionName = seq === 1 ? 'Quotation 1 (Initial Quote)' : `Quotation ${seq}`;
         modified = true;
@@ -258,6 +277,8 @@ export const createNewVersion = async (event, versionPayload = {}) => {
   const snapshot = {
     versionNumber: nextVerNum,
     quotationNumber: nextQuoteTag,
+    quotationId: generateVersionUniqueId('QTN'),
+    agreementId: isAgreementRequested ? generateVersionUniqueId('AGR') : '',
     versionName,
     note: String(versionPayload.note || (isAgreementRequested ? 'Updated final agreement with additional requirements' : 'Revision snapshot')).trim(),
     isAgreement: isAgreementRequested,
@@ -280,35 +301,32 @@ export const createNewVersion = async (event, versionPayload = {}) => {
     // Single Agreement Rule: revoke agreement flag on earlier versions
     event.versions.forEach(v => {
       v.isAgreement = false;
+      v.agreementId = '';
     });
     event.agreementVersionNumber = nextVerNum;
   }
 
   event.versions.push(snapshot);
 
-  // Update active pointers
-  event.activeVersionNumber = nextVerNum;
-  event.activeQuotationNumber = nextQuoteTag;
+  // Synchronize parent event & linked QuoteRequest to this new active snapshot
+  await syncEventToVersionState(event, snapshot, {
+    followUpNote: `Added ${isAgreementRequested ? `Final Agreement Version ${nextQuoteTag}` : `Quotation ${nextQuoteTag}`}: ${snapshot.note} (Total: ₹${financials.netTotal})`
+  });
 
-  // Overwrite parent event active fields so primary event record reflects the active quote / agreement
-  event.finalTotal = financials.netTotal;
-  event.totalAmount = financials.totalAmount;
-  event.discountType = financials.discountType;
-  event.discount = financials.discount;
-  event.discountAmount = financials.discount;
-  event.discountPercentage = financials.discountPercentage;
-  event.netPayable = financials.netTotal;
-  event.paidAmount = financials.paidAmount;
-  event.pendingAmount = financials.pendingAmount;
-  if (financials.paidAmount >= financials.netTotal && financials.netTotal > 0) {
-    event.paymentStatus = 'Fully Paid';
-  } else if (financials.paidAmount > 0) {
-    event.paymentStatus = 'Partially Paid';
-  } else {
-    event.paymentStatus = 'Unpaid';
-  }
+  return snapshot;
+};
 
-  event.subEvents = financials.subEventList.map(se => ({
+/**
+ * Synchronizes parent Event fields and linked QuoteRequest fields to a target version snapshot.
+ * Used when creating, restoring, or finalizing a quotation/agreement version.
+ */
+export const syncEventToVersionState = async (event, targetVer, { followUpNote = '' } = {}) => {
+  if (!event || !targetVer) return null;
+
+  event.activeVersionNumber = targetVer.versionNumber;
+  event.activeQuotationNumber = targetVer.quotationNumber;
+
+  event.subEvents = (targetVer.subEventList || []).map(se => ({
     name: se.name,
     services: (se.services || []).map(s => ({
       name: s.name,
@@ -316,33 +334,74 @@ export const createNewVersion = async (event, versionPayload = {}) => {
     }))
   }));
 
-  event.deliverables = financials.deliverables.map(d => (typeof d === 'string' ? d : d.name));
-  event.complimentaries = financials.complimentries.map(c => (typeof c === 'string' ? c : c.name));
+  event.deliverables = (targetVer.deliverables || []).map(d => (typeof d === 'string' ? d : d.name)).filter(Boolean);
+  event.complimentaries = (targetVer.complimentries || []).map(c => (typeof c === 'string' ? c : c.name)).filter(Boolean);
 
-  // Append audit trail note
-  if (!Array.isArray(event.followUps)) event.followUps = [];
-  const logLabel = isAgreementRequested ? `Final Agreement Version ${nextQuoteTag}` : `Quotation ${nextQuoteTag}`;
-  event.followUps.push({
-    note: `Added ${logLabel}: ${snapshot.note} (Total: ₹${financials.netTotal})`,
-    date: new Date()
-  });
+  const grossTotal = Number(targetVer.totalAmount || 0);
+  const discountAmt = Number(targetVer.discount || 0);
+  const netTotal = Math.max(0, grossTotal - discountAmt);
+  const discPct = Number(targetVer.discountPercentage || 0);
+  const discType = targetVer.discountType || (discPct > 0 && discountAmt === 0 ? 'percentage' : 'amount');
+
+  event.totalAmount = grossTotal;
+  event.discountType = discType;
+  event.discount = discountAmt;
+  event.discountAmount = discountAmt;
+  event.discountPercentage = discPct;
+  event.finalTotal = netTotal;
+  event.netPayable = netTotal;
+
+  const completedPaymentsSum = (event.payments || [])
+    .filter(p => !p.status || p.status === 'Completed')
+    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const livePaid = Number(event.paidAmount || 0) > 0 ? Number(event.paidAmount || 0) : completedPaymentsSum;
+  const pendingAmount = Math.max(0, netTotal - livePaid);
+
+  event.paidAmount = livePaid;
+  event.pendingAmount = pendingAmount;
+  if (livePaid >= netTotal && netTotal > 0) {
+    event.paymentStatus = 'Fully Paid';
+  } else if (livePaid > 0) {
+    event.paymentStatus = 'Partially Paid';
+  } else {
+    event.paymentStatus = 'Unpaid';
+  }
+
+  targetVer.paidAmount = livePaid;
+  targetVer.pendingAmount = pendingAmount;
+
+  if (followUpNote) {
+    if (!Array.isArray(event.followUps)) event.followUps = [];
+    event.followUps.push({ note: followUpNote, date: new Date() });
+  }
 
   await event.save();
 
-  // If this event is linked to a quote, synchronize agreement version to QuoteRequest
   if (event.quoteId) {
     try {
       const { QuoteRequest } = await import('../models/QuoteRequest.js');
-      await QuoteRequest.findByIdAndUpdate(event.quoteId, {
+      const selectedEventsList = (targetVer.subEventList || []).map(se => se.name).filter(Boolean);
+      const quoteUpdate = {
+        eventId: event._id,
         agreementVersionNumber: event.agreementVersionNumber,
-        activeVersionNumber: nextVerNum
-      });
+        activeVersionNumber: event.activeVersionNumber,
+        estimatedPrice: grossTotal,
+        discountType: discType,
+        discount: discountAmt,
+        discountValue: discType === 'percentage' && discPct > 0 ? discPct : discountAmt,
+        deliverables: event.deliverables,
+        complimentaries: event.complimentaries
+      };
+      if (selectedEventsList.length > 0) {
+        quoteUpdate.selectedEvents = selectedEventsList;
+      }
+      await QuoteRequest.findByIdAndUpdate(event.quoteId, quoteUpdate);
     } catch (err) {
-      console.warn('Could not sync agreement state to QuoteRequest:', err);
+      console.warn('Could not sync active version state to QuoteRequest:', err);
     }
   }
 
-  return snapshot;
+  return targetVer;
 };
 
 /**
@@ -359,59 +418,9 @@ export const restoreVersion = async (event, vNum) => {
     throw new Error(`Quotation version ${vNum} not found.`);
   }
 
-  // Update parent event active pointers
-  event.activeVersionNumber = targetVer.versionNumber;
-  event.activeQuotationNumber = targetVer.quotationNumber;
-
-  // Sync services & deliverables back to parent event
-  event.subEvents = (targetVer.subEventList || []).map(se => ({
-    name: se.name,
-    services: (se.services || []).map(s => ({
-      name: s.name,
-      price: Number(s.price || 0)
-    }))
-  }));
-
-  event.deliverables = (targetVer.deliverables || []).map(d => (typeof d === 'string' ? d : d.name));
-  event.complimentaries = (targetVer.complimentries || []).map(c => (typeof c === 'string' ? c : c.name));
-
-  const targetNetTotal = Math.max(0, (targetVer.totalAmount || 0) - (targetVer.discount || 0));
-  event.finalTotal = targetNetTotal;
-  event.totalAmount = targetVer.totalAmount || targetNetTotal;
-  event.discountType = targetVer.discountType || (targetVer.discountPercentage > 0 && !(targetVer.discount > 0) ? 'percentage' : 'amount');
-  event.discount = targetVer.discount || 0;
-  event.discountAmount = targetVer.discount || 0;
-  event.discountPercentage = targetVer.discountPercentage || 0;
-  event.netPayable = targetNetTotal;
-
-  // Recalculate pending balance based on real payments recorded to date
-  const completedPaymentsSum = (event.payments || [])
-    .filter(p => p.status === 'Completed')
-    .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-  const totalPaidSoFar = completedPaymentsSum > 0 ? completedPaymentsSum : Number(event.paidAmount || 0);
-  const pendingAmount = Math.max(0, targetNetTotal - totalPaidSoFar);
-
-  event.paidAmount = totalPaidSoFar;
-  event.pendingAmount = pendingAmount;
-  if (totalPaidSoFar >= targetNetTotal && targetNetTotal > 0) {
-    event.paymentStatus = 'Fully Paid';
-  } else if (totalPaidSoFar > 0) {
-    event.paymentStatus = 'Partially Paid';
-  } else {
-    event.paymentStatus = 'Unpaid';
-  }
-
-  targetVer.paidAmount = totalPaidSoFar;
-  targetVer.pendingAmount = pendingAmount;
-
-  // Log follow-up note
-  if (!Array.isArray(event.followUps)) event.followUps = [];
-  event.followUps.push({
-    note: `Restored Quotation ${targetVer.quotationNumber} as active quotation.`,
-    date: new Date()
+  await syncEventToVersionState(event, targetVer, {
+    followUpNote: `Restored Quotation ${targetVer.quotationNumber} as active quotation.`
   });
-
-  await event.save();
   return targetVer;
 };
 
@@ -429,42 +438,35 @@ export const setAgreement = async (event, vNum, unset = false) => {
     throw new Error(`Quotation version ${vNum} not found.`);
   }
 
-  if (!Array.isArray(event.followUps)) event.followUps = [];
-
   const shouldUnset = unset === true || (event.agreementVersionNumber === targetVer.versionNumber && targetVer.isAgreement);
 
   if (shouldUnset) {
     event.agreementVersionNumber = null;
     event.versions.forEach(v => {
       v.isAgreement = false;
+      v.agreementId = '';
     });
-    event.followUps.push({
-      note: `Removed Agreement status from Quotation ${targetVer.quotationNumber}.`,
-      date: new Date()
+    const fallbackVer =
+      event.versions.find(v => v.versionNumber === event.activeVersionNumber) ||
+      event.versions[event.versions.length - 1];
+    await syncEventToVersionState(event, fallbackVer, {
+      followUpNote: `Removed Agreement status from Quotation ${targetVer.quotationNumber}.`
     });
   } else {
     event.agreementVersionNumber = targetVer.versionNumber;
     event.versions.forEach(v => {
-      v.isAgreement = (v.versionNumber === targetVer.versionNumber);
+      const isMatch = v.versionNumber === targetVer.versionNumber;
+      v.isAgreement = isMatch;
+      if (isMatch) {
+        if (!v.quotationId) v.quotationId = generateVersionUniqueId('QTN');
+        if (!v.agreementId) v.agreementId = generateVersionUniqueId('AGR');
+      } else {
+        v.agreementId = '';
+      }
     });
-    event.followUps.push({
-      note: `Quotation ${targetVer.quotationNumber} finalized and selected as the Agreement.`,
-      date: new Date()
+    await syncEventToVersionState(event, targetVer, {
+      followUpNote: `Quotation ${targetVer.quotationNumber} finalized and selected as the Agreement (${targetVer.agreementId}).`
     });
-  }
-
-  await event.save();
-
-  // If this event is linked to a quote, synchronize agreement version to QuoteRequest
-  if (event.quoteId) {
-    try {
-      const { QuoteRequest } = await import('../models/QuoteRequest.js');
-      await QuoteRequest.findByIdAndUpdate(event.quoteId, {
-        agreementVersionNumber: event.agreementVersionNumber
-      });
-    } catch (err) {
-      console.warn('Could not sync agreement state to QuoteRequest:', err);
-    }
   }
 
   return event;

@@ -111,6 +111,8 @@ const eventSchema = new mongoose.Schema(
     versions: [{
       versionNumber: { type: Number, required: true }, // Sequential: 1, 2, 3...
       quotationNumber: { type: String, required: true }, // Display label: '1', '2', '3'
+      quotationId: { type: String, default: '' }, // Unique searchable Quotation ID (e.g. QTN-A1B2C3)
+      agreementId: { type: String, default: '' }, // Unique searchable Agreement ID when finalized (e.g. AGR-D4E5F6)
       versionName: { type: String, default: '' }, // e.g., 'Quotation 1 (Initial Quote)', 'Quotation 2'
       note: { type: String, default: '' }, // Admin reason for this revision (e.g., 'Added drone & traditional video')
       isAgreement: { type: Boolean, default: false }, // True ONLY if this specific version is finalized as the Agreement

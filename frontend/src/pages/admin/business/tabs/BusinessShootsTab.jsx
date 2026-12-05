@@ -51,11 +51,14 @@ export default function BusinessShootsTab({ filter }) {
   const { shoots, expenses, summary, partnerShares } = data;
 
   const formatCurrency = (amount) => {
+    const num = Number(amount);
+    if (isNaN(num)) return '₹0';
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 2
-    }).format(amount);
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0
+    }).format(Math.round(num));
   };
 
   const getBookingExpense = (bookingId) => {

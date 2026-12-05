@@ -925,6 +925,18 @@ export default function EventQuotationsModal({ isOpen, onClose, event, onRefresh
                               Active Quote
                             </span>
                           )}
+
+                          {ver.quotationId && (
+                            <span className="px-2 py-0.5 bg-[#1a1a1a] border border-[#333] text-[#bbb] text-[10px] font-mono tracking-wider rounded" title="Unique Quotation ID">
+                              {ver.quotationId}
+                            </span>
+                          )}
+
+                          {isAgreement && ver.agreementId && (
+                            <span className="px-2 py-0.5 bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono tracking-wider rounded" title="Unique Agreement ID">
+                              {ver.agreementId}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-2 text-xs text-[#888]">

@@ -3,7 +3,7 @@ import { Booking } from '../models/Booking.js';
 import { Event } from '../models/Event.js';
 import { sendQuotationEmails } from '../utils/mailer.js';
 import { generateQuotationPDF } from '../utils/pdfGenerator.js';
-import { calculateVersionFinancials, ensureEventVersions } from '../utils/quotationVersioning.js';
+import { calculateVersionFinancials, ensureEventVersions, syncEventToVersionState } from '../utils/quotationVersioning.js';
 
 const buildQuoteEventSnapshot = (quote) => {
   const subEvents = [];
@@ -90,24 +90,117 @@ const buildQuoteEventSnapshot = (quote) => {
   };
 };
 
-// Sync Quote updates/discounts into linked Event (and Quotation 1) without overriding multi-version agreements
-export const syncQuoteFinancialsToLinkedEvent = async (quote) => {
+const pickActiveOrAgreementVersion = (evt) => {
+  if (!evt || !Array.isArray(evt.versions) || evt.versions.length === 0) return null;
+  return (
+    evt.versions.find(v => v.isAgreement || v.versionNumber === evt.agreementVersionNumber) ||
+    evt.versions.find(v => v.versionNumber === evt.activeVersionNumber) ||
+    evt.versions[evt.versions.length - 1]
+  );
+};
+
+const findLinkedEventForQuote = async (quote) => {
+  if (!quote) return null;
+  let linkedEvent = null;
+  if (quote.eventId) {
+    linkedEvent = await Event.findById(quote.eventId);
+  }
+  if (!linkedEvent && quote._id) {
+    linkedEvent = await Event.findOne({ quoteId: quote._id });
+  }
+  if (!linkedEvent && quote.phone) {
+    const cleanPhone = String(quote.phone).replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length === 10) {
+      const candidates = await Event.find({ phone: new RegExp(`${cleanPhone}$`) });
+      if (candidates.length === 1) linkedEvent = candidates[0];
+    }
+  }
+  if (!linkedEvent && quote.customerName) {
+    const nameTrimmed = String(quote.customerName).trim();
+    if (nameTrimmed.length > 2) {
+      linkedEvent = await Event.findOne({
+        customerName: new RegExp(`^${nameTrimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+      });
+    }
+  }
+  return linkedEvent;
+};
+
+const enrichQuoteWithEventVersions = (quoteDoc, evt) => {
+  const obj = typeof quoteDoc.toObject === 'function' ? quoteDoc.toObject() : { ...quoteDoc };
+  if (!evt || !Array.isArray(evt.versions) || evt.versions.length === 0) return obj;
+
+  const targetVer = pickActiveOrAgreementVersion(evt);
+  if (!targetVer) return obj;
+
+  const subEventNames = (targetVer.subEventList || []).map(se => se.name).filter(Boolean);
+  const discType = targetVer.discountType || (Number(targetVer.discountPercentage || 0) > 0 && !(targetVer.discount > 0) ? 'percentage' : 'amount');
+  const discAmt = Number(targetVer.discount || 0);
+  const discPct = Number(targetVer.discountPercentage || 0);
+
+  return {
+    ...obj,
+    eventId: evt._id,
+    versions: evt.versions,
+    activeVersionNumber: targetVer.versionNumber,
+    activeQuotationNumber: targetVer.quotationNumber,
+    agreementVersionNumber: evt.agreementVersionNumber || null,
+    activeUniqueId: targetVer.isAgreement ? (targetVer.agreementId || targetVer.quotationId || '') : (targetVer.quotationId || ''),
+    versionIds: evt.versions.flatMap(v => [v.quotationId, v.agreementId].filter(Boolean)),
+    selectedEvents: subEventNames.length > 0 ? subEventNames : obj.selectedEvents,
+    estimatedPrice: Number(targetVer.totalAmount || 0) || obj.estimatedPrice,
+    discount: discAmt,
+    discountType: discType,
+    discountValue: discType === 'percentage' && discPct > 0 ? discPct : discAmt
+  };
+};
+
+// Sync Quote updates/discounts into linked Event
+export const syncQuoteFinancialsToLinkedEvent = async (quote, { discountOnly = false } = {}) => {
   try {
     if (!quote?._id) return null;
-    let linkedEvent = null;
-    if (quote.eventId) {
-      linkedEvent = await Event.findById(quote.eventId);
-    }
-    if (!linkedEvent) {
-      linkedEvent = await Event.findOne({ quoteId: quote._id });
-    }
+    const linkedEvent = await findLinkedEventForQuote(quote);
     if (!linkedEvent) return null;
 
     await ensureEventVersions(linkedEvent);
-    const snap = buildQuoteEventSnapshot(quote);
+    if (quote._id && !linkedEvent.quoteId) {
+      linkedEvent.quoteId = quote._id;
+    }
+
     const paid = Number(linkedEvent.paidAmount || 0);
 
-    // Update Quotation 1 snapshot so Quotation 1 always reflects the latest base quote & discount
+    if (discountOnly) {
+      const targetVer = pickActiveOrAgreementVersion(linkedEvent);
+      if (targetVer) {
+        const baseTotal = Number(targetVer.totalAmount || 0) || Number(quote.estimatedPrice || 0);
+        const discType = quote.discountType || 'amount';
+        const discVal = Math.max(0, Number(quote.discountValue || 0));
+        let calcDisc = discType === 'percentage'
+          ? Math.round((baseTotal * discVal) / 100)
+          : Math.max(0, Number(quote.discount ?? discVal) || 0);
+        if (baseTotal > 0 && calcDisc > baseTotal) calcDisc = baseTotal;
+        const calcPct = discType === 'percentage'
+          ? discVal
+          : (baseTotal > 0 && calcDisc > 0 ? Math.round((calcDisc / baseTotal) * 10000) / 100 : 0);
+
+        targetVer.totalAmount = baseTotal;
+        targetVer.discountType = discType;
+        targetVer.discount = calcDisc;
+        targetVer.discountPercentage = calcPct;
+
+        const targetLabel = targetVer.isAgreement
+          ? `Agreement ${targetVer.quotationNumber}`
+          : `Quotation ${targetVer.quotationNumber}`;
+        await syncEventToVersionState(linkedEvent, targetVer, {
+          followUpNote: `Applied discount of ₹${calcDisc}${discType === 'percentage' ? ` (${calcPct}%)` : ''} to ${targetLabel}.`
+        });
+      }
+      return linkedEvent;
+    }
+
+    const snap = buildQuoteEventSnapshot(quote);
+
+    // Update Quotation 1 snapshot when editing the initial QuoteRequest directly
     if (Array.isArray(linkedEvent.versions) && linkedEvent.versions.length > 0) {
       const v1 = linkedEvent.versions[0];
       const v1Financials = calculateVersionFinancials({
@@ -347,13 +440,47 @@ export const createQuoteRequest = async (req, res) => {
   }
 };
 
-// @desc    Get all quote requests
+// @desc    Get all quote requests (enriched with active Quotation/Agreement details and searchable IDs)
 // @route   GET /api/bookings
 // @access  Admin
 export const getBookings = async (req, res) => {
   try {
-    const bookings = await QuoteRequest.find().sort({ createdAt: -1 });
-    res.status(200).json(bookings);
+    const [bookings, events] = await Promise.all([
+      QuoteRequest.find().sort({ createdAt: -1 }),
+      Event.find()
+    ]);
+
+    for (const evt of events) {
+      await ensureEventVersions(evt);
+    }
+
+    const byEventId = new Map(events.map(e => [String(e._id), e]));
+    const byQuoteId = new Map();
+    const byPhone = new Map();
+    const byName = new Map();
+
+    events.forEach(e => {
+      if (e.quoteId) byQuoteId.set(String(e.quoteId), e);
+      const cleanPhone = String(e.phone || '').replace(/\D/g, '').slice(-10);
+      if (cleanPhone.length === 10 && !byPhone.has(cleanPhone)) byPhone.set(cleanPhone, e);
+      const normName = String(e.customerName || '').trim().toLowerCase();
+      if (normName.length > 2 && !byName.has(normName)) byName.set(normName, e);
+    });
+
+    const enrichedBookings = bookings.map(b => {
+      let matched = (b.eventId && byEventId.get(String(b.eventId))) || byQuoteId.get(String(b._id));
+      if (!matched && b.phone) {
+        const cleanPhone = String(b.phone).replace(/\D/g, '').slice(-10);
+        if (cleanPhone.length === 10) matched = byPhone.get(cleanPhone);
+      }
+      if (!matched && b.customerName) {
+        const normName = String(b.customerName).trim().toLowerCase();
+        if (normName.length > 2) matched = byName.get(normName);
+      }
+      return enrichQuoteWithEventVersions(b, matched);
+    });
+
+    res.status(200).json(enrichedBookings);
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
@@ -454,7 +581,7 @@ export const getBookingPDF = async (req, res) => {
   }
 };
 
-// @desc    Apply administrative discount & optionally trigger revised emails
+// @desc    Apply administrative discount to active Agreement/Quotation & optionally trigger revised emails
 // @route   PATCH /api/bookings/:id/discount
 // @access  Admin
 export const applyDiscount = async (req, res) => {
@@ -474,30 +601,49 @@ export const applyDiscount = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Quote request not found' });
     }
 
+    const linkedEvent = await findLinkedEventForQuote(booking);
+    let targetVer = null;
+    let baseTotal = Number(booking.estimatedPrice || 0);
+
+    if (linkedEvent) {
+      await ensureEventVersions(linkedEvent);
+      targetVer = pickActiveOrAgreementVersion(linkedEvent);
+      if (targetVer && Number(targetVer.totalAmount || 0) > 0) {
+        baseTotal = Number(targetVer.totalAmount);
+      }
+      if (!booking.eventId) booking.eventId = linkedEvent._id;
+    }
+
     let calculatedDiscount = 0;
     if (discountType === 'percentage') {
-      calculatedDiscount = Math.round((booking.estimatedPrice * discountValue) / 100);
+      calculatedDiscount = Math.round((baseTotal * discountValue) / 100);
     } else {
       calculatedDiscount = discountValue;
     }
 
-    if (calculatedDiscount > booking.estimatedPrice) {
+    if (calculatedDiscount > baseTotal) {
       return res.status(400).json({ success: false, message: 'Discount cannot exceed the estimated total' });
     }
 
+    booking.estimatedPrice = baseTotal;
+    if (targetVer?.subEventList?.length > 0) {
+      const activeSubNames = targetVer.subEventList.map(se => se.name).filter(Boolean);
+      if (activeSubNames.length > 0) booking.selectedEvents = activeSubNames;
+    }
     booking.discountType = discountType;
     booking.discountValue = discountValue;
     booking.discount = calculatedDiscount;
     await booking.save();
 
-    await syncQuoteFinancialsToLinkedEvent(booking);
+    const updatedEvent = await syncQuoteFinancialsToLinkedEvent(booking, { discountOnly: true });
 
     // Trigger revised confirmation & notification emails only when requested
     if (sendEmail !== false) {
       sendQuotationEmails(booking);
     }
 
-    return res.status(200).json({ success: true, data: booking });
+    const enrichedResponse = enrichQuoteWithEventVersions(booking, updatedEvent || linkedEvent);
+    return res.status(200).json({ success: true, data: enrichedResponse });
   } catch (error) {
     console.error('Apply Discount Controller Error:', error);
     return res.status(500).json({ success: false, message: 'Failed to apply discount' });

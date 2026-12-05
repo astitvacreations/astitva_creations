@@ -134,8 +134,9 @@ export default function BusinessEventsTab({ filter, hideSummary }) {
     return new Intl.NumberFormat('en-IN', {
       style: 'currency',
       currency: 'INR',
-      maximumFractionDigits: 2
-    }).format(amount);
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0
+    }).format(Math.round(amount));
   };
 
   const getEventExpense = (eventId) => {
