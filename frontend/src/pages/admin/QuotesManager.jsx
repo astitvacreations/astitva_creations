@@ -39,23 +39,6 @@ export default function QuotesManager() {
     return true;
   };
 
-  const filteredBookings = bookings.filter(b => {
-    const q = search.trim().toLowerCase();
-    const matchedEvt = findMatchedEventForBooking(b, eventsList);
-    const versions = matchedEvt?.versions?.length ? matchedEvt.versions : (b.versions || []);
-    const allIds = [
-      b._id,
-      b.activeUniqueId,
-      ...(b.versionIds || []),
-      ...versions.flatMap(v => [v.quotationId, v.agreementId])
-    ].filter(Boolean).map(id => String(id).toLowerCase());
-
-    const matchesSearch = !q
-      || (b.customerName || '').toLowerCase().includes(q)
-      || allIds.some(id => id.includes(q));
-    const matchesDate = (startDate || endDate) ? isWithinDateRange(b.createdAt) : true;
-    return matchesSearch && matchesDate;
-  });
   const [selectedQuote, setSelectedQuote] = useState(null); // For details modal view
   const [discountQuote, setDiscountQuote] = useState(null); // Quote being discounted
   const [discountType, setDiscountType] = useState('amount'); // 'amount' or 'percentage'
@@ -282,6 +265,24 @@ export default function QuotesManager() {
       discount: discAmt,
     };
   };
+
+  const filteredBookings = bookings.filter(b => {
+    const q = search.trim().toLowerCase();
+    const matchedEvt = findMatchedEventForBooking(b, eventsList);
+    const versions = matchedEvt?.versions?.length ? matchedEvt.versions : (b.versions || []);
+    const allIds = [
+      b._id,
+      b.activeUniqueId,
+      ...(b.versionIds || []),
+      ...versions.flatMap(v => [v.quotationId, v.agreementId])
+    ].filter(Boolean).map(id => String(id).toLowerCase());
+
+    const matchesSearch = !q
+      || (b.customerName || '').toLowerCase().includes(q)
+      || allIds.some(id => id.includes(q));
+    const matchesDate = (startDate || endDate) ? isWithinDateRange(b.createdAt) : true;
+    return matchesSearch && matchesDate;
+  });
 
   const handleOpenQuotationsForBooking = async (booking) => {
     const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
