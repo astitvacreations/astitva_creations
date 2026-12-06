@@ -9,719 +9,6 @@ const fontSeasons = path.resolve(__dirname, '../../../frontend/public/fonts/The 
 const fontMontserrat = path.resolve(__dirname, '../../../frontend/public/fonts/montserrat.light.ttf');
 
 /**
- * Dynamically generates a premium PDF proposal for a QuoteRequest
- * @param {Object} quote - The QuoteRequest document from MongoDB
- * @returns {Promise<Buffer>} - Resolves to a PDF file Buffer
- */
-export const generateQuotationPDF = (quote) => {
-  return new Promise((resolve, reject) => {
-    try {
-      const doc = new PDFDocument({
-        margin: 50,
-        size: 'A4',
-        bufferPages: true
-      });
-
-      const buffers = [];
-      doc.on('data', buffers.push.bind(buffers));
-      doc.on('end', () => {
-        const pdfData = Buffer.concat(buffers);
-        resolve(pdfData);
-      });
-
-      doc.registerFont('TheSeasons', fontSeasons);
-      doc.registerFont('Montserrat', fontMontserrat);
-
-      // --- BRAND COLOR SYSTEM ---
-      const COLOR_GOLD = '#B19247'; // Exact dominant gold color of the logo
-      const COLOR_BLACK = '#0B0B0B';
-      const COLOR_CHARCOAL = '#222222';
-      const COLOR_WHITE = '#B19247'; // Clean white for card values and table items
-      const COLOR_GRAY = '#B19247'; // Muted gray for labels
-      const COLOR_LIGHT_GRAY = '#141414'; // Dark background card fill
-      const COLOR_SECONDARY_TEXT = '#B19247';
-
-      // Automatically fill new page backgrounds with rich black
-      doc.rect(0, 0, doc.page.width, doc.page.height).fill(COLOR_BLACK);
-      doc.on('pageAdded', () => {
-        doc.rect(0, 0, doc.page.width, doc.page.height).fill(COLOR_BLACK);
-      });
-
-      const centerY = doc.page.height / 2;
-      const centerX = doc.page.width / 2;
-
-      // --- PAGE 1: COVER PAGE ---
-      const logoWidth = 240;
-      const logoHeight = 240;
-      const logoX = centerX - (logoWidth / 2);
-      const logoY = centerY - (logoHeight / 2) - 20; // Centered properly without the text below
-      
-      try {
-        doc.image(logoPath, logoX, logoY, { width: logoWidth, height: logoHeight });
-      } catch (err) {
-        console.error('Error drawing cover logo image:', err);
-      }
-
-      // Premium Photography & Cinematic Films Quotation at the very bottom
-      doc.fontSize(9)
-         .font('TheSeasons')
-         .text('Premium Photography & Cinematic Films Quotation', 50, doc.page.height - 100, { align: 'center', width: doc.page.width - 100 });
-
-      // Helper function to draw headers on subsequent pages
-      const drawInnerHeader = (pageNum) => {
-        const headerY = 40;
-        
-        // Draw larger logo image at top left
-        try {
-          doc.image(logoPath, 50, headerY - 15, { width: 90, height: 90 });
-        } catch (err) {
-          console.error('Error drawing header logo image:', err);
-        }
-           
-        let mainEvent = 'wedding';
-        if (quote.selectedEvents && quote.selectedEvents.length > 0) {
-          const eventsList = quote.selectedEvents.map(e => e.toLowerCase());
-          if (eventsList.includes('wedding')) mainEvent = 'wedding';
-          else if (eventsList.includes('pre wedding') || eventsList.includes('pre-wedding')) mainEvent = 'pre wedding';
-          else if (eventsList.includes('engagement')) mainEvent = 'engagement';
-          else mainEvent = eventsList[0];
-        }
-        const mainEventName = mainEvent.toUpperCase();
-        
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(10.5)
-           .font('TheSeasons')
-           .text('Wedding Photography and Videography', doc.page.width - 330, headerY, { align: 'right', width: 280 });
-           
-        doc.fontSize(28)
-           .font('TheSeasons')
-           .text(mainEventName, doc.page.width - 300, headerY + 14, { align: 'right', width: 250 });
-           
-        doc.fontSize(10)
-           .font('Montserrat')
-           .text('Photography & Cinematic Films Quotation', doc.page.width - 300, headerY + 44, { align: 'right', width: 250 });
-
-        const formattedDate = new Date(quote.createdAt || Date.now()).toLocaleDateString('en-GB').replace(/\//g, '-');
-        doc.fontSize(9)
-           .text(`Quotation Date : ${formattedDate}`, doc.page.width - 300, headerY + 58, { align: 'right', width: 250 });
-
-        doc.moveTo(50, headerY + 75).lineTo(doc.page.width - 50, headerY + 75).lineWidth(0.5).stroke(COLOR_GOLD);
-      };
-
-      // Array to keep track of which pages are summary pages
-      const summaryPageIndexes = [];
-
-      // --- PAGE 2: ESTIMATION SUMMARY ---
-      doc.addPage();
-      summaryPageIndexes.push(doc.bufferedPageRange().count - 1 || 1); // 0-based index
-      drawInnerHeader(2);
-
-      // Proposal Subtitle Y
-      doc.y = 135;
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
-         .font('Montserrat')
-         .text('CUSTOM QUOTATION PROPOSAL', 50, doc.y, { characterSpacing: 0.5 });
-
-      const quotationNum = quote.quotationNumber || (quote.leadId ? `QTN-${quote.leadId.toUpperCase()}` : (quote._id ? `QTN-${quote._id.toString().slice(-6).toUpperCase()}` : 'Quotation 1'));
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
-         .font('Montserrat')
-         .text(`Quotation #: ${quotationNum}`, doc.page.width - 250, doc.y, { align: 'right', width: 200 });
-
-      doc.moveDown(1.5);
-
-      // --- CLIENT & SHOOT COORDINATES CARDS ---
-      const coordsY = doc.y;
-      
-      // Client Coordinates Card
-      doc.rect(50, coordsY, 235, 95)
-         .fill(COLOR_LIGHT_GRAY)
-         .rect(50, coordsY, 235, 95)
-         .lineWidth(0)
-         .stroke(COLOR_LIGHT_GRAY);
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
-         .font('Montserrat')
-         .text('CLIENT DETAILS', 60, coordsY + 10);
-
-      doc.fillColor(COLOR_WHITE)
-         .fontSize(8.5)
-         .font('Montserrat')
-         .text(quote.customerName || 'Valued Client', 60, coordsY + 28);
-         
-      doc.font('Montserrat')
-         .fillColor(COLOR_GRAY)
-         .text('Email: ', 60, coordsY + 45, { continued: true })
-         .fillColor(COLOR_WHITE)
-         .text(quote.email || 'N/A');
-         
-      const rawPhone = quote.phone || '';
-      const phoneDigits = rawPhone.replace(/\D/g, '');
-      const formattedPhone = phoneDigits.slice(-10);
-
-      doc.fillColor(COLOR_GRAY)
-         .text('Phone: ', 60, coordsY + 60, { continued: true })
-         .fillColor(COLOR_WHITE)
-         .text(formattedPhone);
-
-      // Shoot Coordinates Card
-      doc.rect(310, coordsY, 235, 95)
-         .fill(COLOR_LIGHT_GRAY)
-         .rect(310, coordsY, 235, 95)
-         .lineWidth(0)
-         .stroke(COLOR_LIGHT_GRAY);
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(9)
-         .font('Montserrat')
-         .text('SHOOT LOGISTICS', 320, coordsY + 10);
-
-      let eventDateStr = 'N/A';
-      if (quote.eventDate) {
-        const d = new Date(quote.eventDate);
-        if (!isNaN(d.getTime())) {
-          const createdTime = quote.createdAt ? new Date(quote.createdAt).getTime() : null;
-          const isAutoDefaulted = createdTime && Math.abs(d.getTime() - createdTime) < 15000;
-          if (!isAutoDefaulted) {
-            eventDateStr = d.toLocaleDateString('en-US', {
-              day: 'numeric',
-              month: 'short',
-              year: 'numeric'
-            });
-          }
-        }
-      }
-         
-      doc.fillColor(COLOR_GRAY)
-         .font('Montserrat')
-         .text(`Date: `, 320, coordsY + 28, { continued: true })
-         .font('Montserrat')
-         .fillColor(COLOR_WHITE)
-         .text(eventDateStr);
-         
-      doc.fillColor(COLOR_GRAY)
-         .font('Montserrat')
-         .text(`Location: `, 320, coordsY + 45, { continued: true })
-         .font('Montserrat')
-         .fillColor(COLOR_WHITE)
-         .text(quote.location || 'N/A');
-
-      doc.y = coordsY + 115;
-
-      // --- ITEMISED SERVICES TABLE ---
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(10)
-         .font('Montserrat')
-         .text('ITEMISED SERVICE BREAKDOWN', 50, doc.y);
-
-      doc.moveDown(0.4);
-
-      // Table Header
-      let tableStartY = doc.y;
-      doc.rect(50, tableStartY, 495, 20)
-         .fill(COLOR_LIGHT_GRAY)
-         .rect(50, tableStartY, 495, 20)
-         .lineWidth(0)
-         .stroke(COLOR_LIGHT_GRAY);
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(8)
-         .font('Montserrat')
-         .text('EVENT / SERVICE DESCRIPTION', 60, tableStartY + 6)
-         .text('TOTAL COST', 460, tableStartY + 6, { width: 75, align: 'right' });
-
-      doc.y = tableStartY + 20;
-
-
-
-      // A helper function to check if the next row will overflow the current page.
-      const checkPageBreak = (neededHeight) => {
-        if (doc.y + neededHeight > doc.page.height - 100) {
-          // 1. Draw vertical borders for the current page table segment
-          doc.moveTo(50, tableStartY).lineTo(50, doc.y).lineWidth(0.5).stroke(COLOR_GOLD);
-          doc.moveTo(545, tableStartY).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_GOLD);
-          // Draw bottom border for the current page table segment
-          doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_GOLD);
-
-          doc.addPage();
-          summaryPageIndexes.push(doc.bufferedPageRange().count - 1);
-          doc.y = 50;
-
-          // 3. Reset table start y (No header on subsequent summary pages)
-          doc.y = 50;
-          tableStartY = doc.y;
-
-          // 4. Draw Table Header on the new page
-          doc.rect(50, tableStartY, 495, 20)
-             .fill(COLOR_LIGHT_GRAY)
-             .rect(50, tableStartY, 495, 20)
-             .lineWidth(0)
-             .stroke(COLOR_LIGHT_GRAY);
-
-          doc.fillColor(COLOR_GOLD)
-             .fontSize(8)
-             .font('Montserrat')
-             .text('EVENT / SERVICE DESCRIPTION', 60, tableStartY + 6)
-             .text('TOTAL COST', 460, tableStartY + 6, { width: 75, align: 'right' });
-
-          doc.y = tableStartY + 20;
-          tableStartY = doc.y;
-        }
-      };
-
-      // Render coverages
-      const events = quote.selectedEvents || [];
-      const configs = quote.eventConfigs || {};
-
-      events.forEach((evt, index) => {
-        const config = configs[evt] || {};
-        const duration = config.duration || 'Half Day';
-        const subOption = config.option || config.haldiOption || config.godumraiOption || '';
-        
-        if (index > 0) {
-          doc.y += 10;
-        }
-        
-        checkPageBreak(18);
-
-        // Draw Event Row Header
-        doc.rect(50, doc.y, 495, 18)
-           .fill(COLOR_LIGHT_GRAY);
-
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8)
-           .font('Montserrat')
-           .text(`${evt.toUpperCase()} (${duration.toUpperCase()})${subOption ? ` - ${subOption.toUpperCase()}` : ''}`, 60, doc.y + 5);
-
-        doc.y += 18;
-
-        // Render services inside this event
-        const services = config.services || {};
-        
-        Object.keys(services).forEach((s) => {
-          const svcDetail = services[s];
-          let qty = 1;
-          let price = 0;
-          if (typeof svcDetail === 'object' && svcDetail !== null) {
-            qty = svcDetail.qty || 0;
-            price = svcDetail.price || 0;
-          } else if (typeof svcDetail === 'number') {
-            qty = svcDetail;
-          }
-
-          if (qty > 0) {
-            checkPageBreak(16);
-
-            doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-
-            const cost = price * qty;
-            const currentY = doc.y;
-
-            doc.fillColor(COLOR_WHITE)
-               .fontSize(8.5)
-               .font('Montserrat')
-               .text(`  • ${s} (Qty: ${qty})`, 60, currentY + 5)
-               .text(`Rs. ${cost.toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-
-            doc.y += 16;
-          }
-        });
-      });
-
-      // Render pre-wedding
-      if (quote.preWedding && quote.preWedding.style) {
-        checkPageBreak(16);
-        doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-        
-        const currentY = doc.y;
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8.5)
-           .font('Montserrat')
-           .text(`Pre-Wedding Shoot Style: ${quote.preWedding.style}`, 60, currentY + 5)
-           .font('Montserrat')
-           .text(`Rs. ${(quote.preWedding.cost || 0).toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-        doc.y += 16;
-      }
-
-      const postDeliverables = [];
-      const complimentaries = [];
-
-      // Render post prod editing
-      if (quote.postProduction && quote.postProduction.editing) {
-        doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-        const editingText = `Film Post-Production Editing: ${quote.postProduction.editing}`;
-        const textHeight = doc.heightOfString(editingText, { width: 380 });
-        checkPageBreak(textHeight + 10);
-        doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-        
-        let currentY = doc.y;
-        doc.fillColor(COLOR_GOLD).text(editingText, 60, currentY + 5, { width: 380 });
-        doc.text(`Rs. ${(quote.postProduction.cost || 0).toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-        doc.y = currentY + textHeight + 10;
-        
-        const editingStr = quote.postProduction.editing.toLowerCase();
-        if (editingStr.includes('documentary') || editingStr.includes('netflix')) {
-          postDeliverables.push('• A 15 to 20-minute cinematic wedding documentary crafted in a Netflix-style storytelling format.');
-          postDeliverables.push('• Standard Wedding Film: Full-length wedding archive with simple, clean edits.');
-          postDeliverables.push('• Wedding Highlights Film: Creative cinematic montage capturing core emotional landmarks.');
-          postDeliverables.push('• Promo Cut: Energetic, short, social-media-ready teaser.');
-          postDeliverables.push('• Traditional Video: Complete chronologically archived coverage.');
-        } else if (editingStr.includes('standard')) {
-          postDeliverables.push('• Standard Wedding Film: Full-length wedding archive with simple, clean edits.');
-          postDeliverables.push('• Wedding Highlights Film: Creative cinematic montage capturing core emotional landmarks.');
-          postDeliverables.push('• Promo Cut: Energetic, short, social-media-ready teaser.');
-          postDeliverables.push('• Traditional Video: Complete chronologically archived coverage.');
-        }
-      }
-
-      // Render album
-      if (quote.album && quote.album.albumType) {
-        doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-        const totalSheetsText = quote.album.sheets ? ` + ${quote.album.sheets} Additional Sheets` : '';
-        const albumText = `Luxury Print Album: ${quote.album.albumType}${totalSheetsText}`;
-        const textHeight = doc.heightOfString(albumText, { width: 380 });
-        checkPageBreak(textHeight + 10);
-        doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-        
-        let currentY = doc.y;
-        doc.fillColor(COLOR_GOLD).text(albumText, 60, currentY + 5, { width: 380 });
-        doc.text(`Rs. ${(quote.album.cost || 0).toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-        doc.y = currentY + textHeight + 10;
-        
-        const albumStr = quote.album.albumType.toLowerCase();
-        if (albumStr.includes('premium')) {
-          complimentaries.push('• Table Photo Calendar');
-          complimentaries.push('• Pocket Album');
-          complimentaries.push('• Premium Acrylic Photo Frame');
-        } else if (albumStr.includes('standard')) {
-          complimentaries.push('• Wall Photo Calendar');
-          complimentaries.push('• Photo Frame');
-        } else if (albumStr.includes('basic')) {
-          complimentaries.push('• Wall Photo Calendar');
-        }
-      }
-
-      // Render Extra Albums if any
-      if (Array.isArray(quote.extraAlbums) && quote.extraAlbums.length > 0) {
-        quote.extraAlbums.forEach((extra, idx) => {
-          if (extra && extra.albumType) {
-            doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-            const totalSheetsText = extra.sheets ? ` + ${extra.sheets} Additional Sheets` : '';
-            const albumText = `Extra Photo Album (${idx + 1}): ${extra.albumType}${totalSheetsText}`;
-            const textHeight = doc.heightOfString(albumText, { width: 380 });
-            checkPageBreak(textHeight + 10);
-            doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-            
-            let currentY = doc.y;
-            doc.fillColor(COLOR_GOLD).text(albumText, 60, currentY + 5, { width: 380 });
-            doc.text(`Rs. ${(extra.cost || 0).toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-            doc.y = currentY + textHeight + 10;
-          }
-        });
-      }
-
-      // Render Addons
-      const addOns = quote.addOns || {};
-      Object.keys(addOns).forEach((key) => {
-        const addon = addOns[key];
-        if (addon.selected) {
-          doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-          const textHeight = doc.heightOfString(addon.name, { width: 380 });
-          checkPageBreak(textHeight + 10);
-          doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0.5).stroke(COLOR_CHARCOAL);
-          
-          const currentY = doc.y;
-          doc.fillColor(COLOR_GOLD).text(`${addon.name}`, 60, currentY + 5, { width: 380 });
-          doc.text(`Rs. ${(addon.cost || 0).toLocaleString()}/-`, 460, currentY + 5, { width: 75, align: 'right' });
-          doc.y = currentY + textHeight + 10;
-        }
-      });
-
-      // Print Deliverables and Complimentaries
-      const finalDeliverables = (Array.isArray(quote.deliverables) && quote.deliverables.length > 0)
-        ? quote.deliverables.map(d => d.trim().startsWith('•') ? d.trim() : `• ${d.trim()}`)
-        : postDeliverables;
-
-      const finalComplimentaries = (Array.isArray(quote.complimentaries) && quote.complimentaries.length > 0)
-        ? quote.complimentaries.map(c => c.trim().startsWith('•') ? c.trim() : `• ${c.trim()}`)
-        : [...new Set(complimentaries)];
-
-      if (finalDeliverables.length > 0) {
-        doc.y += 8;
-        checkPageBreak(22 + finalDeliverables.length * 14);
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(10)
-           .font('Montserrat')
-           .text('Deliverables:', 60, doc.y + 10);
-        doc.y += 20;
-        doc.fillColor(COLOR_GOLD) // Changed to gold to match theme
-           .fontSize(8);
-        finalDeliverables.forEach(d => {
-          doc.text(d, 65, doc.y, { lineGap: 4, width: 450 });
-        });
-        doc.y += 8;
-      }
-
-      if (finalComplimentaries.length > 0) {
-        doc.y += 8;
-        checkPageBreak(22 + finalComplimentaries.length * 14);
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(10)
-           .font('Montserrat')
-           .text('Complimentary Gifts:', 60, doc.y + 10);
-        doc.y += 20;
-        doc.fillColor(COLOR_GOLD) // Changed to gold to match theme
-           .fontSize(8);
-        finalComplimentaries.forEach(c => {
-          doc.text(c, 65, doc.y, { lineGap: 4, width: 450 });
-        });
-        doc.y += 8;
-      }
-
-      // Album Note: if album added, specify extra album sheet cost; else general album sheet note
-      const hasAlbumAdded = Boolean(
-        quote.album?.albumType ||
-        (quote.album?.cost && quote.album.cost > 0) ||
-        (Number(quote.album?.sheets || 0) > 0) ||
-        (Array.isArray(quote.extraAlbums) && quote.extraAlbums.length > 0) ||
-        (Array.isArray(quote.deliverables) && quote.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || '')))) ||
-        (quote.eventConfigs && Object.values(quote.eventConfigs).some(cfg => cfg?.services && JSON.stringify(cfg.services).toLowerCase().includes('album')))
-      );
-
-      doc.y += 6;
-      checkPageBreak(22);
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(8.5)
-         .font('Montserrat');
-      if (hasAlbumAdded) {
-        doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 60, doc.y, { width: 480 });
-      } else {
-        doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 60, doc.y, { width: 480 });
-      }
-      doc.y += 10;
-
-      // Bottom border of the table
-      doc.moveTo(50, doc.y).lineTo(545, doc.y).lineWidth(0).stroke(COLOR_LIGHT_GRAY);
-      doc.y += 15;
-
-      // Ensure we don't break page overflow when drawing totals (allow more space if discount is present)
-      const baseEstimate = Number(quote.estimatedPrice || 0);
-      const quoteDiscount = Number(quote.discount || 0) > 0
-        ? Number(quote.discount)
-        : (quote.discountType === 'percentage' && Number(quote.discountValue || 0) > 0
-            ? Math.round((baseEstimate * Number(quote.discountValue)) / 100)
-            : Number(quote.discountValue || 0));
-      const hasDiscount = quoteDiscount > 0;
-      const totalBoxHeight = hasDiscount ? 75 : 38;
-      const neededTotalSpace = hasDiscount ? 150 : 120;
-      
-      if (doc.y > doc.page.height - neededTotalSpace) {
-        doc.addPage();
-        summaryPageIndexes.push(doc.bufferedPageRange().count - 1);
-        doc.y = 50;
-      }
-
-      // --- ESTIMATED GRAND TOTAL BOX ---
-      const totalBoxY = doc.y;
-      doc.rect(50, totalBoxY, 495, totalBoxHeight)
-         .fill(COLOR_LIGHT_GRAY)
-         .rect(50, totalBoxY, 495, totalBoxHeight)
-         .lineWidth(0)
-         .stroke(COLOR_LIGHT_GRAY);
-
-      if (hasDiscount) {
-        // Row 1: Base Proposal Estimate
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8.5)
-           .font('Montserrat')
-           .text('BASE PROPOSAL ESTIMATE:', 70, totalBoxY + 12, { letterSpacing: 0.5 });
-        doc.text(`Rs. ${baseEstimate.toLocaleString()}/-`, 400, totalBoxY + 12, { width: 130, align: 'right' });
-
-        // Row 2: Administrative Discount
-        const discountLabel = quote.discountType === 'percentage' 
-          ? `ADMINISTRATIVE DISCOUNT (${quote.discountValue}%):` 
-          : 'ADMINISTRATIVE DISCOUNT:';
-        doc.text(discountLabel, 70, totalBoxY + 30, { characterSpacing: 0.5 });
-        doc.text(`-Rs. ${quoteDiscount.toLocaleString()}/-`, 400, totalBoxY + 30, { width: 130, align: 'right' });
-
-        // Row 3: Final Estimated Total
-        doc.fontSize(11)
-           .text('FINAL ESTIMATED TOTAL COST:', 70, totalBoxY + 50, { characterSpacing: 0.5 });
-        doc.fontSize(14)
-           .text(`Rs. ${Math.max(0, baseEstimate - quoteDiscount).toLocaleString()}/-`, 400, totalBoxY + 49, { width: 130, align: 'right' });
-      } else {
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(9)
-           .font('Montserrat')
-           .text('ESTIMATED TOTAL PROPOSAL COST:', 70, totalBoxY + 15, { characterSpacing: 0.5 });
-
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(16)
-           .font('Montserrat')
-           .text(`Rs. ${baseEstimate.toLocaleString()}/-`, 400, totalBoxY + 11, { width: 130, align: 'right' });
-      }
-
-      // Draw double gold horizontal lines below the total box dynamically scaled
-      doc.moveTo(50, totalBoxY + totalBoxHeight + 8).lineTo(doc.page.width - 50, totalBoxY + totalBoxHeight + 8).lineWidth(0.5).stroke(COLOR_GOLD);
-      doc.moveTo(50, totalBoxY + totalBoxHeight + 13).lineTo(doc.page.width - 50, totalBoxY + totalBoxHeight + 13).lineWidth(0.5).stroke(COLOR_GOLD);
-
-      doc.y = totalBoxY + totalBoxHeight + 20;
-
-      // Special notes if present
-      if (quote.notes) {
-        if (doc.y > doc.page.height - 120) {
-          doc.addPage();
-          drawInnerHeader(2);
-          doc.y = 130;
-        }
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(9)
-           .font('Montserrat')
-           .text('SPECIAL CLIENT REQUESTS / NOTES:', 50, doc.y);
-        
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8)
-           .font('Montserrat')
-           .text(quote.notes, 50, doc.y + 12, { width: 495, lineGap: 2 });
-      }
-
-      // --- PAGE 3: SHOOTING APPROACH & TERMS & CONDITIONS ---
-      doc.addPage();
-      
-      // Center-aligned title & paragraphs
-      doc.y = 40;
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(18)
-         .font('TheSeasons')
-         .text('Our Shooting Approach', { align: 'center', paragraphGap: 12 });
-
-      const approachParagraphs = [
-        "We follow a storytelling style approach that focuses on real emotions, natural moments and ritual depth.",
-        "Our photography captures genuine expressions and family reactions with clean and timeless framing.",
-        "Our wedding films are crafted in documentary and cinematic formats, preserving real audio, emotional continuity and elegant visual storytelling.",
-        "All deliverables are provided in high-resolution and 4K quality with professional color grading and sound design."
-      ];
-
-      doc.fontSize(11)
-         .font('Montserrat');
-
-      approachParagraphs.forEach((p) => {
-        doc.text(p, { align: 'center', lineGap: 3, paragraphGap: 6 });
-      });
-
-      doc.moveDown(0.8);
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(18)
-         .font('TheSeasons')
-         .text('Kindly Note', { align: 'center', paragraphGap: 12 });
-
-      const termsText = [
-        "We truly look forward to being part of your special celebration.",
-        "To ensure everything goes smoothly, we kindly request your support on the following:",
-        "- For complete RAW and edited footage handover, we kindly request you to provide two new external hard disks.",
-        "This is purely for safety purposes. Since electronic devices can sometimes fail unexpectedly, we prefer maintaining a backup copy to ensure your wedding memories remain completely secure.",
-        "Your wedding emotions and once-in-a-lifetime moments are priceless, and we believe taking this extra precaution is the best way to protect them for years to come.",
-        "All data will be carefully transferred and handed over safely to you.",
-        "- To confirm the booking and block our team's dates, a 20% advance of the total budget is required. This helps us dedicate our complete availability exclusively for your event.",
-        "- After the pre-wedding shoot, 20% of the remaining payment will be cleared.",
-        "- Another 40% will be paid after the completion of all events.",
-        "- The final 20% will be paid after album and video delivery.",
-        "-- Travel and food arrangements for our team during the Pre-Wedding shoot will be taken care of by the client.",
-        "- For wedding and other events, accommodation arrangements will be taken care of by the client.",
-        "Our goal is to deliver your memories with care, clarity and commitment.",
-        "We appreciate your understanding and cooperation in making this journey smooth and memorable for both of us.",
-        "With gratitude,"
-      ];
-
-      doc.fontSize(11)
-         .font('Montserrat');
-
-      termsText.forEach((p) => {
-        doc.text(p, { align: 'center', lineGap: 3, paragraphGap: 5 });
-      });
-
-      doc.moveDown(0.5);
-      // Ensure signature Y is absolutely positioned and safely above the 50px margin
-      // doc.page.height is 841.89. Margin is 50. maxY is 791.89.
-      // We set signatureY to min(doc.y, 750) so it never pushes below 750.
-      const signatureY = Math.min(doc.y, 750);
-      
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(14)
-         .font('TheSeasons')
-         .text('Team', doc.page.width - 150, signatureY, { align: 'right', width: 100, lineBreak: false });
-      doc.fontSize(22)
-         .font('TheSeasons')
-         .text('Astitva', doc.page.width - 150, signatureY + 14, { align: 'right', width: 100, lineBreak: false });
-
-
-      // --- PAGE 4: BACK COVER (CONTACTS & LOCATIONS) ---
-      doc.addPage();
-      
-      const p4CenterY = doc.page.height / 2;
-      
-      // Draw Logo Image (circular icon)
-      try {
-        doc.image(logoPath, centerX - 120, p4CenterY - 140, { width: 240, height: 240 });
-      } catch (err) {
-        console.error('Error drawing back cover logo image:', err);
-      }
-
-      // States list (ANDHRA PRADESH / TELANGANA)
-      doc.fontSize(10)
-         .font('Montserrat')
-         .text('ANDHRA PRADESH', 100, p4CenterY + 130, { width: 180, align: 'center' });
-      doc.text('TELANGANA', doc.page.width - 280, p4CenterY + 130, { width: 180, align: 'center' });
-
-      // Contact info at bottom center
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(14)
-         .font('TheSeasons')
-         .text('Contact details', 50, p4CenterY + 175, { align: 'center', width: 495 })
-         .moveDown(0.4)
-         .fontSize(9)
-         .font('Montserrat')
-         .text('Phone : +919182028835', { align: 'center' })
-         .text('Email: official@astitvacreations.com', { align: 'center' })
-         .moveDown(0.8)
-         .text('www.astitvacreations.com', { align: 'center' });
-
-
-      // --- DRAW ESTIMATION PAGE DECORATIVE BOTTOM LINES ---
-      const pages = doc.bufferedPageRange();
-
-      summaryPageIndexes.forEach((pageIndex, idx) => {
-        const pageNumDisplay = idx + 1; // 1-based for the text
-        doc.switchToPage(pageIndex);
-        doc.moveTo(50, doc.page.height - 80)
-           .lineTo(doc.page.width - 50, doc.page.height - 80)
-           .lineWidth(0.5)
-           .stroke(COLOR_GOLD);
-           
-        // Page numbers for summary pages
-        // Drawn well above the 50px bottom margin (height - 70) to prevent text bounding box overflow
-        doc.fillColor(COLOR_GOLD)
-           .fontSize(8)
-           .font('Montserrat')
-           .text(`Page ${pageNumDisplay}`, 50, doc.page.height - 70, { align: 'right', width: 495, lineBreak: false });
-      });
-
-      // Important: switch back to the first page before ending so the PDF opens at the top!
-      doc.switchToPage(0);
-
-      doc.end();
-    } catch (err) {
-      reject(err);
-    }
-  });
-};
-
-/**
  * Resolve the live paid amount for an Event so PDFs always reflect updated payments.
  * Prefers `event.paidAmount` (maintained by both paymentController and updateEvent),
  * falling back to completed installment records or the version snapshot when needed.
@@ -742,372 +29,48 @@ const resolveLivePaidAmount = (event, targetVersion = null) => {
 
 const formatRs = (amount) => `Rs. ${(Number(amount) || 0).toLocaleString('en-IN')}/-`;
 
-export const generateEventInvoicePDF = (event) => {
-  return new Promise((resolve, reject) => {
-    try {
-      const doc = new PDFDocument({
-        margin: 50,
-        size: 'A4',
-        bufferPages: true
-      });
-
-      const buffers = [];
-      doc.on('data', buffers.push.bind(buffers));
-      doc.on('end', () => {
-        const pdfData = Buffer.concat(buffers);
-        resolve(pdfData);
-      });
-
-      doc.registerFont('TheSeasons', fontSeasons);
-      doc.registerFont('Montserrat', fontMontserrat);
-
-      const COLOR_GOLD = '#B19247';
-      const COLOR_BLACK = '#0B0B0B';
-      const COLOR_CHARCOAL = '#222222';
-      const COLOR_WHITE = '#FFFFFF';
-      const COLOR_GRAY = '#888888';
-
-      // Background logic for all pages
-      doc.rect(0, 0, doc.page.width, doc.page.height).fill(COLOR_BLACK);
-      doc.on('pageAdded', () => {
-        doc.rect(0, 0, doc.page.width, doc.page.height).fill(COLOR_BLACK);
-      });
-
-      const centerX = doc.page.width / 2;
-      const centerY = doc.page.height / 2;
-
-      // --- PAGE 1: COVER PAGE ---
-      const logoWidth = 240;
-      const logoHeight = 240;
-      try {
-        doc.image(logoPath, centerX - (logoWidth / 2), centerY - (logoHeight / 2) - 20, { width: logoWidth, height: logoHeight });
-      } catch (err) {
-        console.error('Error drawing cover logo image:', err);
-      }
-
-      // --- PAGE 2: CONTENT ---
-      doc.addPage();
-      
-      // Header
-      try {
-        doc.image(logoPath, 50, 40, { width: 90, height: 90 });
-      } catch (err) {
-        console.error('Error drawing header logo image:', err);
-      }
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(24)
-         .font('TheSeasons')
-         .text('EVENT INVOICE', doc.page.width - 250, 60, { align: 'right', width: 200 });
-
-      doc.fontSize(10)
-         .font('Montserrat')
-         .text(`Date: ${new Date().toLocaleDateString()}`, doc.page.width - 250, 90, { align: 'right', width: 200 });
-
-      // Client Details
-      doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('CLIENT DETAILS', 50, 150);
-      doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat').text(`Name: ${event.customerName}`, 50, 170);
-      doc.text(`Email: ${event.email || 'N/A'}`, 50, 185);
-      doc.text(`Phone: ${event.phone}`, 50, 200);
-
-      // Event Details
-      doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('EVENT DETAILS', 300, 150);
-      doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat').text(`Event: ${event.eventName}`, 300, 170);
-      const eDate = new Date(event.eventDate).toLocaleDateString();
-      doc.text(`Date: ${eDate}`, 300, 185);
-      doc.text(`Status: ${event.status}`, 300, 200);
-
-      // Divider
-      doc.moveTo(50, 240).lineTo(doc.page.width - 50, 240).lineWidth(1).stroke(COLOR_CHARCOAL);
-
-      let currentY = 270;
-      
-      // Helper to check page break
-      const checkPageBreak = (neededHeight) => {
-        if (currentY + neededHeight > doc.page.height - 50) {
-          doc.addPage();
-          currentY = 50;
-        }
-      };
-
-      // Sub Events & Services
-      doc.fillColor(COLOR_GOLD).fontSize(16).font('TheSeasons').text('SERVICES RENDERED', 50, currentY);
-      currentY += 30;
-
-      if (event.subEvents && event.subEvents.length > 0) {
-        event.subEvents.forEach(se => {
-          checkPageBreak(30);
-          doc.fillColor(COLOR_GOLD).fontSize(12).font('Montserrat').text(se.name.toUpperCase(), 50, currentY);
-          currentY += 20;
-
-          if (se.services && se.services.length > 0) {
-            se.services.forEach(s => {
-              checkPageBreak(20);
-              doc.fillColor(COLOR_WHITE).fontSize(10).text(s.name, 70, currentY);
-              doc.text(`Rs. ${s.price}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-              currentY += 20;
-            });
-          }
-          currentY += 10;
-        });
-      } else {
-         doc.fillColor(COLOR_WHITE).fontSize(10).text("No specialized services listed.", 50, currentY);
-         currentY += 30;
-      }
-
-      // Deliverables
-      if (event.deliverables && event.deliverables.length > 0) {
-        checkPageBreak(30 + (event.deliverables.length * 15));
-        currentY += 10;
-        doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('DELIVERABLES', 50, currentY);
-        currentY += 20;
-        event.deliverables.forEach(item => {
-          doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat').text(`• ${item}`, 70, currentY);
-          currentY += 15;
-        });
-      }
-
-      // Complimentaries
-      if (event.complimentaries && event.complimentaries.length > 0) {
-        checkPageBreak(30 + (event.complimentaries.length * 15));
-        currentY += 10;
-        doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('COMPLIMENTARIES', 50, currentY);
-        currentY += 20;
-        event.complimentaries.forEach(item => {
-          doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat').text(`• ${item}`, 70, currentY);
-          currentY += 15;
-        });
-      }
-
-      // Album Note
-      const hasInvoiceAlbumAdded = Boolean(
-        event.album?.enabled ||
-        (event.album?.cost && event.album.cost > 0) ||
-        Number(event.album?.sheets || 0) > 0 ||
-        (Array.isArray(event.deliverables) && event.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
-      );
-
-      checkPageBreak(25);
-      currentY += 8;
-      doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-      if (hasInvoiceAlbumAdded) {
-        doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 50, currentY, { width: 495 });
-      } else {
-        doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
-      }
-      currentY += 16;
-
-      // Divider
-      checkPageBreak(100);
-      currentY += 20;
-      doc.moveTo(50, currentY).lineTo(doc.page.width - 50, currentY).lineWidth(1).stroke(COLOR_CHARCOAL);
-      currentY += 20;
-
-      // Totals
-      const totalAmount = Number(event.netPayable || event.finalTotal || 0);
-      const paidAmount = resolveLivePaidAmount(event);
-      const pendingAmount = Math.max(0, totalAmount - paidAmount);
-      const discount = Number(event.discount || event.discountAmount || 0)
-        || (Number(event.totalAmount || 0) > totalAmount ? Number(event.totalAmount) - totalAmount : 0);
-
-      if (discount > 0) {
-        const grossTotal = Number(event.totalAmount) >= totalAmount ? Number(event.totalAmount) : (totalAmount + discount);
-        doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
-           .text('Gross Total:', doc.page.width - 250, currentY);
-        doc.text(formatRs(grossTotal), doc.page.width - 150, currentY, { align: 'right', width: 100 });
-        currentY += 20;
-
-        doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
-           .text('Discount:', doc.page.width - 250, currentY);
-        doc.text(`- ${formatRs(discount)}`, doc.page.width - 150, currentY, { align: 'right', width: 100 });
-        currentY += 20;
-      }
-
-      doc.fillColor(COLOR_WHITE).fontSize(10).font('Montserrat')
-         .text('Final Total:', doc.page.width - 250, currentY);
-      doc.text(formatRs(totalAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
-      currentY += 20;
-
-      doc.text('Paid Amount:', doc.page.width - 250, currentY);
-      doc.text(formatRs(paidAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
-      currentY += 20;
-
-      doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons')
-         .text('Pending Amount:', doc.page.width - 250, currentY);
-      doc.text(formatRs(pendingAmount), doc.page.width - 150, currentY, { align: 'right', width: 100 });
-
-
-      // --- PAGE N-1: TERMS & CONDITIONS ---
-      doc.addPage();
-      
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(18)
-         .font('TheSeasons')
-         .text('Our Shooting Approach', 50, 60, { align: 'center', width: 495 });
-         
-      doc.moveDown(1);
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(10)
-         .font('Montserrat');
-         
-      const approachText = [
-        "We follow a storytelling style approach that focuses on real emotions, natural moments and ritual depth.",
-        "Our photography captures genuine expressions and family reactions with clean and timeless framing.",
-        "Our wedding films are crafted in documentary and cinematic formats, preserving real audio, emotional continuity and elegant visual storytelling.",
-        "All deliverables are provided in high-resolution and 4K quality with professional color grading and sound design."
-      ];
-      
-      approachText.forEach((p) => {
-        doc.text(p, { align: 'center', lineGap: 5, paragraphGap: 10 });
-      });
-      
-      doc.moveDown(1.5);
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(18)
-         .font('TheSeasons')
-         .text('Kindly Note', { align: 'center' });
-         
-      doc.moveDown(1);
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(10)
-         .font('Montserrat');
-         
-      const termsText = [
-        "We truly look forward to being part of your special celebration.",
-        "To ensure everything goes smoothly, we kindly request your support on the following:",
-        "- For complete RAW and edited footage handover, we kindly request you to provide two new external hard disks.",
-        "This is purely for safety purposes. Since electronic devices can sometimes fail unexpectedly, we prefer maintaining a backup copy to ensure your wedding memories remain completely secure.",
-        "Your wedding emotions and once-in-a-lifetime moments are priceless, and we believe taking this extra precaution is the best way to protect them for years to come.",
-        "All data will be carefully transferred and handed over safely to you.",
-        "- To confirm the booking and block our team's dates, a 20% advance of the total budget is required. This helps us dedicate our complete availability exclusively for your event.",
-        "- After the pre-wedding shoot, 20% of the remaining payment will be cleared.",
-        "- Another 40% will be paid after the completion of all events.",
-        "- The final 20% will be paid after album and video delivery.",
-        "-- Travel and food arrangements for our team during the Pre-Wedding shoot will be taken care of by the client.",
-        "- For wedding and other events, accommodation arrangements will be taken care of by the client.",
-        "Our goal is to deliver your memories with care, clarity and commitment.",
-        "We appreciate your understanding and cooperation in making this journey smooth and memorable for both of us.",
-        "With gratitude,"
-      ];
-      
-      termsText.forEach((p) => {
-        doc.text(p, { align: 'center', lineGap: 3, paragraphGap: 5 });
-      });
-      
-      doc.moveDown(0.5);
-      const signatureY = Math.min(doc.y, 750);
-      
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(14)
-         .font('TheSeasons')
-         .text('Team', doc.page.width - 150, signatureY, { align: 'right', width: 100, lineBreak: false });
-      doc.fontSize(22)
-         .font('TheSeasons')
-         .text('Astitva', doc.page.width - 150, signatureY + 14, { align: 'right', width: 100, lineBreak: false });
-
-
-      // --- PAGE N: BACK COVER ---
-      doc.addPage();
-      
-      const p4CenterY = doc.page.height / 2;
-      
-      try {
-        doc.image(logoPath, centerX - 120, p4CenterY - 140, { width: 240, height: 240 });
-      } catch (err) {
-        console.error('Error drawing back cover logo image:', err);
-      }
-
-      doc.fontSize(10)
-         .font('Montserrat')
-         .text('ANDHRA PRADESH', 100, p4CenterY + 130, { width: 180, align: 'center' });
-      doc.text('TELANGANA', doc.page.width - 280, p4CenterY + 130, { width: 180, align: 'center' });
-
-      doc.fillColor(COLOR_GOLD)
-         .fontSize(14)
-         .font('TheSeasons')
-         .text('Contact details', 50, p4CenterY + 175, { align: 'center', width: 495 })
-         .moveDown(0.4)
-         .fontSize(9)
-         .font('Montserrat')
-         .text('Phone : +919182028835', { align: 'center' })
-         .text('Email: official@astitvacreations.com', { align: 'center' })
-         .moveDown(0.8)
-         .text('www.astitvacreations.com', { align: 'center' });
-
-      // Important: switch back to the first page before ending
-      doc.switchToPage(0);
-
-      doc.end();
-    } catch (err) {
-      reject(err);
-    }
-  });
+const formatPDFDate = (rawDate, createdAt = null) => {
+  if (!rawDate) return 'N/A';
+  const d = new Date(rawDate);
+  if (isNaN(d.getTime())) return 'N/A';
+  const createdTime = createdAt ? new Date(createdAt).getTime() : null;
+  if (createdTime && Math.abs(d.getTime() - createdTime) < 15000) return 'N/A';
+  return d.toLocaleDateString('en-GB').replace(/\//g, '-');
 };
 
 /**
- * Generates a dynamic quotation or agreement PDF based on the target version
- * Adheres strictly to the Single Agreement Rule, dynamic header titles, and sanitized filenames.
+ * Unified dark-luxury boxless studio PDF builder (Cover + Page 2+ Content + Shooting Approach/Terms + Back Cover).
+ * Shared across Quotes, Events, Revisions, Agreements, Email attachments, and Invoices.
  */
-export const generateEventQuotationPDF = (event, versionParam = null) => {
+const renderUnifiedStudioPDF = ({
+  coverFooterText,
+  mainHeaderTitle,
+  dateLabel,
+  docCreatedDate,
+  subTitle,
+  docNumberLabel,
+  customerName,
+  email,
+  phone,
+  eventName,
+  shootDateDisplay,
+  location,
+  subEventList = [],
+  album = null,
+  addOns = [],
+  deliverables = [],
+  complimentaries = [],
+  hasAlbumAdded = false,
+  totalGross = 0,
+  discountVal = 0,
+  discountLabel = 'Discount:',
+  finalNet = 0,
+  paidVal = 0,
+  pendingVal = 0,
+  showPayments = true
+}) => {
   return new Promise((resolve, reject) => {
     try {
-      // 1. Resolve Target Version
-      let targetVersion = null;
-      if (Array.isArray(event.versions) && event.versions.length > 0) {
-        if (versionParam !== null && versionParam !== undefined && versionParam !== '') {
-          const cleanParam = String(versionParam).replace(/^Q/i, '').trim();
-          targetVersion = event.versions.find(
-            v => String(v.versionNumber) === cleanParam || String(v.quotationNumber) === cleanParam
-          );
-        }
-        if (!targetVersion && event.agreementVersionNumber) {
-          targetVersion = event.versions.find(v => v.versionNumber === event.agreementVersionNumber);
-        }
-        if (!targetVersion && event.activeVersionNumber) {
-          targetVersion = event.versions.find(v => v.versionNumber === event.activeVersionNumber);
-        }
-        if (!targetVersion) {
-          targetVersion = event.versions[event.versions.length - 1];
-        }
-      }
-
-      // Fallback if no version snapshot exists
-      if (!targetVersion) {
-        targetVersion = {
-          versionNumber: 1,
-          quotationNumber: '1',
-          versionName: 'Quotation 1 (Initial Quote)',
-          isAgreement: false,
-          date: event.eventDate ? new Date(event.eventDate).toISOString().split('T')[0] : '',
-          subEventList: (event.subEvents || []).map(se => ({
-            name: se.name,
-            services: (se.services || []).map(s => ({ name: s.name, price: s.price, quantity: s.quantity || 1 }))
-          })),
-          deliverables: (event.deliverables || []).map(d => ({ name: typeof d === 'string' ? d : d.name, price: 0 })),
-          complimentries: (event.complimentaries || []).map(c => ({ name: typeof c === 'string' ? c : c.name, price: 0 })),
-          addOns: [],
-          album: { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
-          totalAmount: Number(event.totalAmount) > 0 ? Number(event.totalAmount) : ((event.finalTotal || 0) + Number(event.discount || event.discountAmount || 0)),
-          discount: Number(event.discount || event.discountAmount || 0),
-          discountPercentage: Number(event.discountPercentage || 0),
-          discountType: event.discountType || 'amount',
-          paidAmount: event.paidAmount || 0,
-          pendingAmount: Math.max(0, (event.netPayable || event.finalTotal || 0) - (event.paidAmount || 0))
-        };
-      }
-
-      const isAgreement = Boolean(targetVersion.isAgreement);
-      const versionTag = targetVersion.quotationNumber || String(targetVersion.versionNumber || '1');
-      const isVersionedAgreement = isAgreement && versionTag && versionTag !== '1' && versionTag !== '1.0';
-      const safeClient = String(event.customerName || 'Client').trim().replace(/[^a-zA-Z0-9]/g, '_');
-      const safeEvent = String(event.eventName || 'Event').trim().replace(/[^a-zA-Z0-9]/g, '_');
-      
-      const filename = isAgreement
-        ? (isVersionedAgreement 
-            ? `${safeClient}_${safeEvent}_Final_Agreement_v${versionTag}.pdf` 
-            : `${safeClient}_${safeEvent}_Agreement.pdf`)
-        : `${safeClient}_${safeEvent}_Quotation_${versionTag}.pdf`;
-
       const doc = new PDFDocument({
         margin: 50,
         size: 'A4',
@@ -1116,10 +79,7 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
 
       const buffers = [];
       doc.on('data', buffers.push.bind(buffers));
-      doc.on('end', () => {
-        const pdfBuffer = Buffer.concat(buffers);
-        resolve({ pdfBuffer, filename, targetVersion, isAgreement });
-      });
+      doc.on('end', () => resolve(Buffer.concat(buffers)));
 
       doc.registerFont('TheSeasons', fontSeasons);
       doc.registerFont('Montserrat', fontMontserrat);
@@ -1148,12 +108,6 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         console.error('Error drawing cover logo image:', err);
       }
 
-      const coverFooterText = isAgreement
-        ? (isVersionedAgreement
-            ? `Premium Photography & Cinematic Films Final Agreement (Version ${versionTag})`
-            : 'Premium Photography & Cinematic Films Agreement')
-        : `Premium Photography & Cinematic Films Quotation (Q ${versionTag})`;
-
       doc.fillColor(COLOR_GOLD)
          .fontSize(10)
          .font('TheSeasons')
@@ -1162,7 +116,6 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       // --- PAGE 2: CONTENT ---
       doc.addPage();
 
-      // Top logo
       try {
         doc.image(logoPath, 50, 38, { width: 88, height: 88 });
       } catch (err) {
@@ -1171,10 +124,6 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
 
       const headerBlockW = 340;
       const headerBlockX = doc.page.width - 50 - headerBlockW;
-      const mainHeaderTitle = isAgreement ? 'FINAL AGREEMENT' : 'QUOTATION';
-      const docUniqueId = isAgreement
-        ? (targetVersion.agreementId || targetVersion.quotationId || `AGR-${String(event._id || '').slice(-6).toUpperCase()}`)
-        : (targetVersion.quotationId || `QTN-${String(event._id || '').slice(-6).toUpperCase()}`);
 
       doc.fillColor(COLOR_GOLD)
          .fontSize(10.5)
@@ -1186,39 +135,16 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
          .fontSize(22)
          .text(mainHeaderTitle, headerBlockX, 56, { align: 'right', width: headerBlockW });
 
-      const quoteCreatedDate = targetVersion.createdAt
-        ? new Date(targetVersion.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-')
-        : (event.createdAt ? new Date(event.createdAt).toLocaleDateString('en-GB').replace(/\//g, '-') : new Date().toLocaleDateString('en-GB').replace(/\//g, '-'));
-
-      let shootDateDisplay = 'N/A';
-      if (targetVersion.date) {
-        const d = new Date(targetVersion.date);
-        if (!isNaN(d.getTime())) {
-          shootDateDisplay = d.toLocaleDateString('en-GB').replace(/\//g, '-');
-        }
-      } else if (event.eventDate) {
-        const d = new Date(event.eventDate);
-        const createdTime = event.createdAt ? new Date(event.createdAt).getTime() : null;
-        const isAutoDefaulted = createdTime && Math.abs(d.getTime() - createdTime) < 15000;
-        if (!isNaN(d.getTime()) && !isAutoDefaulted) {
-          shootDateDisplay = d.toLocaleDateString('en-GB').replace(/\//g, '-');
-        }
-      }
-
       doc.fontSize(8.5)
          .font('Montserrat')
          .fillColor(COLOR_GRAY)
-         .text(`${isAgreement ? 'Agreement' : 'Quotation'} Date : ${quoteCreatedDate}`, headerBlockX, 88, { align: 'right', width: headerBlockW });
+         .text(`${dateLabel} : ${docCreatedDate}`, headerBlockX, 88, { align: 'right', width: headerBlockW });
 
       const headerDividerY = 132;
       doc.moveTo(50, headerDividerY).lineTo(doc.page.width - 50, headerDividerY).lineWidth(0.5).stroke(COLOR_GOLD);
 
       // Subtitle strip
       const subtitleY = headerDividerY + 14;
-      const subTitle = isAgreement
-        ? 'FINALIZED SHOOT AGREEMENT'
-        : 'CUSTOM QUOTATION PROPOSAL';
-
       doc.fillColor(COLOR_GOLD)
          .fontSize(9)
          .font('Montserrat')
@@ -1227,9 +153,9 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       doc.fillColor(COLOR_GOLD)
          .fontSize(9)
          .font('Montserrat')
-         .text(`${isAgreement ? 'Agreement' : 'Quotation'} #: ${docUniqueId}`, doc.page.width - 270, subtitleY, { align: 'right', width: 220 });
+         .text(docNumberLabel, doc.page.width - 270, subtitleY, { align: 'right', width: 220 });
 
-      // Client & Event Details blocks (subtle surface tint, no heavy boxes — matching open layout)
+      // Client & Event Details blocks
       const coordsY = subtitleY + 22;
       const cardWidth = 238;
       const cardGap = 19;
@@ -1239,21 +165,20 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
 
       doc.font('Montserrat').fontSize(8.5);
       const clientLines = [
-        { label: 'Name', value: event.customerName || 'Client' },
-        { label: 'Email', value: event.email || 'N/A' },
-        { label: 'Phone', value: event.phone || 'N/A' }
+        { label: 'Name', value: customerName || 'Client' },
+        { label: 'Email', value: email || 'N/A' },
+        { label: 'Phone', value: phone || 'N/A' }
       ];
       const eventLines = [
-        { label: 'Event', value: event.eventName || 'N/A' },
-        { label: 'Date', value: shootDateDisplay },
-        { label: 'Location', value: event.location || 'Studio / On-Location' }
+        { label: 'Event', value: eventName || 'N/A' },
+        { label: 'Date', value: shootDateDisplay || 'N/A' },
+        { label: 'Location', value: location || 'Studio / On-Location' }
       ];
 
       const measureInfoBlock = (lines) =>
         lines.reduce((h, item) => h + doc.heightOfString(`${item.label}: ${item.value}`, { width: cardTextW }) + 5, 34);
       const cardsHeight = Math.max(82, measureInfoBlock(clientLines), measureInfoBlock(eventLines));
 
-      // Client info surface
       doc.rect(50, coordsY, cardWidth, cardsHeight).fill(COLOR_LIGHT_GRAY);
       doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat').text('CLIENT DETAILS', 50 + cardPadX, coordsY + 11);
       let cY = coordsY + 28;
@@ -1264,7 +189,6 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         cY += h + 5;
       });
 
-      // Event info surface
       doc.rect(rightCardX, coordsY, cardWidth, cardsHeight).fill(COLOR_LIGHT_GRAY);
       doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat').text('EVENT DETAILS', rightCardX + cardPadX, coordsY + 11);
       let eY = coordsY + 28;
@@ -1289,9 +213,8 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       doc.fillColor(COLOR_GOLD).fontSize(14).font('TheSeasons').text('SERVICES RENDERED', 50, currentY);
       currentY += 24;
 
-      const subEvents = targetVersion.subEventList || [];
-      if (subEvents.length > 0) {
-        subEvents.forEach((se) => {
+      if (subEventList.length > 0) {
+        subEventList.forEach((se) => {
           checkPageBreak(30);
           doc.fillColor(COLOR_GOLD)
              .fontSize(10.5)
@@ -1324,19 +247,19 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         checkPageBreak(22);
         doc.fillColor(COLOR_WHITE).fontSize(9).font('Montserrat')
            .text('Standard Photography & Videography Coverage', 65, currentY, { width: 365 });
-        doc.text(formatRs(targetVersion.totalAmount || 0), 440, currentY, { align: 'right', width: 105 });
+        doc.text(formatRs(totalGross || finalNet || 0), 440, currentY, { align: 'right', width: 105 });
         currentY += 22;
       }
 
-      // Album details if enabled
-      if (targetVersion.album?.enabled) {
+      if (album?.enabled) {
         checkPageBreak(36);
         currentY += 4;
         doc.fillColor(COLOR_GOLD).fontSize(10.5).font('Montserrat').text('PHOTO ALBUM', 50, currentY);
         currentY += 18;
-        const alb = targetVersion.album;
-        const albCost = Number(alb.sheets || 0) * Number(alb.pricePerSheet || 500) * Math.max(1, Number(alb.numberOfAlbums || 1));
-        const albText = `• ${alb.numberOfAlbums || 1} Album(s) - ${alb.sheets || 0} Sheets (@ Rs. ${alb.pricePerSheet || 500}/sheet)`;
+        const albCost = album.cost !== undefined
+          ? Number(album.cost || 0)
+          : (Number(album.sheets || 0) * Number(album.pricePerSheet || 500) * Math.max(1, Number(album.numberOfAlbums || 1)));
+        const albText = album.label || `• ${album.numberOfAlbums || 1} Album(s) - ${album.sheets || 0} Sheets (@ Rs. ${album.pricePerSheet || 500}/sheet)`;
         doc.font('Montserrat').fontSize(9);
         const albH = doc.heightOfString(albText, { width: 365 });
         doc.fillColor(COLOR_WHITE).text(albText, 65, currentY, { width: 365 });
@@ -1344,13 +267,12 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         currentY += albH + 10;
       }
 
-      // Add-ons
-      if (targetVersion.addOns && targetVersion.addOns.length > 0) {
+      if (addOns.length > 0) {
         checkPageBreak(30);
         currentY += 4;
         doc.fillColor(COLOR_GOLD).fontSize(10.5).font('Montserrat').text('ADD-ONS & EXTRAS', 50, currentY);
         currentY += 18;
-        targetVersion.addOns.forEach((a) => {
+        addOns.forEach((a) => {
           const addText = `• ${a.name}`;
           doc.font('Montserrat').fontSize(9);
           const addH = doc.heightOfString(addText, { width: 365 });
@@ -1362,15 +284,16 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         currentY += 8;
       }
 
-      // Deliverables (open, boxless list)
-      const deliverables = targetVersion.deliverables || [];
       if (deliverables.length > 0) {
         checkPageBreak(36);
         currentY += 6;
         doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons').text('DELIVERABLES', 50, currentY);
         currentY += 18;
         deliverables.forEach((item) => {
-          const text = `• ${typeof item === 'string' ? item : item.name}`;
+          const raw = typeof item === 'string' ? item : item.name;
+          const clean = String(raw || '').replace(/^•\s*/, '').trim();
+          if (!clean) return;
+          const text = `• ${clean}`;
           doc.font('Montserrat').fontSize(9);
           const itemH = doc.heightOfString(text, { width: 480 });
           checkPageBreak(itemH + 6);
@@ -1380,15 +303,16 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         currentY += 6;
       }
 
-      // Complimentaries (open, boxless list)
-      const complimentaries = targetVersion.complimentries || [];
       if (complimentaries.length > 0) {
         checkPageBreak(36);
         currentY += 6;
         doc.fillColor(COLOR_GOLD).fontSize(12).font('TheSeasons').text('COMPLIMENTARIES', 50, currentY);
         currentY += 18;
         complimentaries.forEach((item) => {
-          const text = `• ${typeof item === 'string' ? item : item.name}`;
+          const raw = typeof item === 'string' ? item : item.name;
+          const clean = String(raw || '').replace(/^•\s*/, '').trim();
+          if (!clean) return;
+          const text = `• ${clean}`;
           doc.font('Montserrat').fontSize(9);
           const itemH = doc.heightOfString(text, { width: 480 });
           checkPageBreak(itemH + 6);
@@ -1398,32 +322,19 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
         currentY += 6;
       }
 
-      // Album Note
-      const hasEventAlbumAdded = Boolean(
-        targetVersion.album?.enabled ||
-        (targetVersion.album?.cost && targetVersion.album.cost > 0) ||
-        Number(targetVersion.album?.sheets || 0) > 0 ||
-        (Array.isArray(targetVersion.deliverables) && targetVersion.deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
-      );
-
       checkPageBreak(28);
       currentY += 6;
       doc.fillColor(COLOR_GOLD).fontSize(8.5).font('Montserrat');
-      if (hasEventAlbumAdded) {
+      if (hasAlbumAdded) {
         doc.text('(* Note: if you want extra album , each sheet costs 500 rupees)', 50, currentY, { width: 495 });
       } else {
         doc.text('(* Note: If you want an album, it costs 500 rupees per each sheet.)', 50, currentY, { width: 495 });
       }
       currentY += 20;
 
-      // Financials Divider & Open Aligned Summary (NO box — matching Image 5 style)
-      const totalGross = Number(targetVersion.totalAmount || 0);
-      const discountVal = Number(targetVersion.discount || 0);
-      const finalNet = Math.max(0, totalGross - discountVal);
-      const paidVal = resolveLivePaidAmount(event, targetVersion);
-      const pendingVal = Math.max(0, finalNet - paidVal);
-
-      checkPageBreak(discountVal > 0 ? 130 : 95);
+      // Financials Divider & Open Aligned Summary
+      const neededFinH = (discountVal > 0 ? 40 : 0) + (showPayments ? 90 : 48);
+      checkPageBreak(neededFinH);
       currentY += 6;
       doc.moveTo(50, currentY).lineTo(doc.page.width - 50, currentY).lineWidth(0.5).stroke(COLOR_CHARCOAL);
       currentY += 16;
@@ -1436,27 +347,26 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       if (discountVal > 0) {
         drawLedgerRow('Gross Total:', formatRs(totalGross), COLOR_WHITE, 9.5);
         currentY += 18;
-        const discountLabel = targetVersion.discountType === 'percentage' && targetVersion.discountPercentage > 0
-          ? `Discount (${targetVersion.discountPercentage}%):`
-          : 'Discount:';
         drawLedgerRow(discountLabel, `- ${formatRs(discountVal)}`, COLOR_WHITE, 9.5);
         currentY += 18;
       }
 
-      drawLedgerRow('Final Total:', formatRs(finalNet), COLOR_WHITE, 10);
-      currentY += 20;
-
-      drawLedgerRow('Paid Amount:', formatRs(paidVal), COLOR_WHITE, 10);
-      currentY += 22;
-
-      drawLedgerRow('Pending Amount:', formatRs(pendingVal), COLOR_GOLD, 12, 'TheSeasons');
+      if (showPayments) {
+        drawLedgerRow('Final Total:', formatRs(finalNet), COLOR_WHITE, 10);
+        currentY += 20;
+        drawLedgerRow('Paid Amount:', formatRs(paidVal), COLOR_WHITE, 10);
+        currentY += 22;
+        drawLedgerRow('Pending Amount:', formatRs(pendingVal), COLOR_GOLD, 12, 'TheSeasons');
+      } else {
+        drawLedgerRow('Final Total:', formatRs(finalNet), COLOR_GOLD, 12, 'TheSeasons');
+      }
 
       // --- PAGE 3: TERMS & APPROACH ---
       doc.addPage();
       doc.fillColor(COLOR_GOLD).fontSize(18).font('TheSeasons').text('Our Shooting Approach', 50, 60, { align: 'center', width: 495 });
       doc.moveDown(1);
       doc.fillColor(COLOR_GOLD).fontSize(10).font('Montserrat');
-      
+
       const approachText = [
         "We follow a storytelling style approach that focuses on real emotions, natural moments and ritual depth.",
         "Our photography captures genuine expressions and family reactions with clean and timeless framing.",
@@ -1525,6 +435,303 @@ export const generateEventQuotationPDF = (event, versionParam = null) => {
       reject(err);
     }
   });
+};
+
+/**
+ * Generates a PDF proposal for a QuoteRequest using the unified dark-luxury layout.
+ * @param {Object} quote - The QuoteRequest document from MongoDB
+ * @returns {Promise<Buffer>} - Resolves to a PDF file Buffer
+ */
+export const generateQuotationPDF = (quote) => {
+  const events = quote.selectedEvents || [];
+  const configs = quote.eventConfigs || {};
+
+  const subEventList = events.map((evt) => {
+    const config = configs[evt] || {};
+    const duration = config.duration || 'Half Day';
+    const subOption = config.option || config.haldiOption || config.godumraiOption || '';
+    const headerTitle = `${evt.toUpperCase()} (${duration.toUpperCase()})${subOption ? ` - ${subOption.toUpperCase()}` : ''}`;
+    const servicesObj = config.services || {};
+    const services = [];
+
+    Object.keys(servicesObj).forEach((sName) => {
+      const svcDetail = servicesObj[sName];
+      let qty = 1;
+      let price = 0;
+      if (typeof svcDetail === 'object' && svcDetail !== null) {
+        qty = svcDetail.qty || 0;
+        price = svcDetail.price || 0;
+      } else if (typeof svcDetail === 'number') {
+        qty = svcDetail;
+      }
+      if (qty > 0) {
+        services.push({ name: sName, price, quantity: qty });
+      }
+    });
+
+    return { name: headerTitle, services };
+  });
+
+  const addOns = [];
+  if (quote.preWedding?.style) {
+    addOns.push({ name: `Pre-Wedding Shoot Style: ${quote.preWedding.style}`, price: Number(quote.preWedding.cost || 0) });
+  }
+
+  const postDeliverables = [];
+  if (quote.postProduction?.editing) {
+    addOns.push({ name: `Film Post-Production Editing: ${quote.postProduction.editing}`, price: Number(quote.postProduction.cost || 0) });
+    const editingStr = quote.postProduction.editing.toLowerCase();
+    if (editingStr.includes('documentary') || editingStr.includes('netflix')) {
+      postDeliverables.push('A 15 to 20-minute cinematic wedding documentary crafted in a Netflix-style storytelling format.');
+      postDeliverables.push('Standard Wedding Film: Full-length wedding archive with simple, clean edits.');
+      postDeliverables.push('Wedding Highlights Film: Creative cinematic montage capturing core emotional landmarks.');
+      postDeliverables.push('Promo Cut: Energetic, short, social-media-ready teaser.');
+      postDeliverables.push('Traditional Video: Complete chronologically archived coverage.');
+    } else if (editingStr.includes('standard')) {
+      postDeliverables.push('Standard Wedding Film: Full-length wedding archive with simple, clean edits.');
+      postDeliverables.push('Wedding Highlights Film: Creative cinematic montage capturing core emotional landmarks.');
+      postDeliverables.push('Promo Cut: Energetic, short, social-media-ready teaser.');
+      postDeliverables.push('Traditional Video: Complete chronologically archived coverage.');
+    }
+  }
+
+  const complimentariesAuto = [];
+  let album = null;
+  if (quote.album?.albumType) {
+    const totalSheetsText = quote.album.sheets ? ` + ${quote.album.sheets} Additional Sheets` : '';
+    album = {
+      enabled: true,
+      label: `• Luxury Print Album: ${quote.album.albumType}${totalSheetsText}`,
+      cost: Number(quote.album.cost || 0)
+    };
+    const albumStr = quote.album.albumType.toLowerCase();
+    if (albumStr.includes('premium')) {
+      complimentariesAuto.push('Table Photo Calendar', 'Pocket Album', 'Premium Acrylic Photo Frame');
+    } else if (albumStr.includes('standard')) {
+      complimentariesAuto.push('Wall Photo Calendar', 'Photo Frame');
+    } else if (albumStr.includes('basic')) {
+      complimentariesAuto.push('Wall Photo Calendar');
+    }
+  }
+
+  if (Array.isArray(quote.extraAlbums) && quote.extraAlbums.length > 0) {
+    quote.extraAlbums.forEach((extra, idx) => {
+      if (extra && extra.albumType) {
+        const totalSheetsText = extra.sheets ? ` + ${extra.sheets} Additional Sheets` : '';
+        addOns.push({
+          name: `Extra Photo Album (${idx + 1}): ${extra.albumType}${totalSheetsText}`,
+          price: Number(extra.cost || 0)
+        });
+      }
+    });
+  }
+
+  if (quote.addOns && typeof quote.addOns === 'object') {
+    Object.values(quote.addOns).forEach((addon) => {
+      if (addon?.selected) {
+        addOns.push({ name: addon.name, price: Number(addon.cost || 0) });
+      }
+    });
+  }
+
+  const deliverables = Array.isArray(quote.deliverables) && quote.deliverables.length > 0
+    ? quote.deliverables
+    : postDeliverables;
+  const complimentaries = Array.isArray(quote.complimentaries) && quote.complimentaries.length > 0
+    ? quote.complimentaries
+    : [...new Set(complimentariesAuto)];
+
+  const hasAlbumAdded = Boolean(
+    quote.album?.albumType ||
+    (quote.album?.cost && quote.album.cost > 0) ||
+    Number(quote.album?.sheets || 0) > 0 ||
+    (Array.isArray(quote.extraAlbums) && quote.extraAlbums.length > 0) ||
+    deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))) ||
+    (quote.eventConfigs && Object.values(quote.eventConfigs).some(cfg => cfg?.services && JSON.stringify(cfg.services).toLowerCase().includes('album')))
+  );
+
+  const baseEstimate = Number(quote.estimatedPrice || 0);
+  const quoteDiscount = Number(quote.discount || 0) > 0
+    ? Number(quote.discount)
+    : (quote.discountType === 'percentage' && Number(quote.discountValue || 0) > 0
+        ? Math.round((baseEstimate * Number(quote.discountValue)) / 100)
+        : Number(quote.discountValue || 0));
+  const discountLabel = quote.discountType === 'percentage' && Number(quote.discountValue || 0) > 0
+    ? `Discount (${quote.discountValue}%):`
+    : 'Discount:';
+  const finalNet = Math.max(0, baseEstimate - quoteDiscount);
+
+  const quotationNum = quote.quotationNumber || (quote.leadId ? `QTN-${quote.leadId.toUpperCase()}` : (quote._id ? `QTN-${quote._id.toString().slice(-6).toUpperCase()}` : 'QTN-1'));
+  const eventDisplay = events.length > 0
+    ? events.join(', ')
+    : `${quote.customerName || 'Client'}'s Event`;
+
+  return renderUnifiedStudioPDF({
+    coverFooterText: 'Premium Photography & Cinematic Films Quotation',
+    mainHeaderTitle: 'QUOTATION',
+    dateLabel: 'Quotation Date',
+    docCreatedDate: formatPDFDate(quote.createdAt || new Date()),
+    subTitle: 'CUSTOM QUOTATION PROPOSAL',
+    docNumberLabel: `Quotation #: ${quotationNum}`,
+    customerName: quote.customerName || 'Client',
+    email: quote.email || 'N/A',
+    phone: quote.phone || 'N/A',
+    eventName: eventDisplay,
+    shootDateDisplay: formatPDFDate(quote.eventDate, quote.createdAt),
+    location: quote.location || 'Studio / On-Location',
+    subEventList,
+    album,
+    addOns,
+    deliverables,
+    complimentaries,
+    hasAlbumAdded,
+    totalGross: baseEstimate,
+    discountVal: quoteDiscount,
+    discountLabel,
+    finalNet,
+    paidVal: 0,
+    pendingVal: finalNet,
+    showPayments: false
+  });
+};
+
+/**
+ * Generates an Event Invoice PDF using the unified dark-luxury format.
+ */
+export const generateEventInvoicePDF = async (event) => {
+  const { pdfBuffer } = await generateEventQuotationPDF(event, null, { asInvoice: true });
+  return pdfBuffer;
+};
+
+/**
+ * Generates a dynamic quotation, agreement, or invoice PDF based on the target version.
+ * Adheres strictly to the Single Agreement Rule, unified format, and live payment synchronization.
+ */
+export const generateEventQuotationPDF = async (event, versionParam = null, options = {}) => {
+  // 1. Resolve Target Version
+  let targetVersion = null;
+  if (Array.isArray(event.versions) && event.versions.length > 0) {
+    if (versionParam !== null && versionParam !== undefined && versionParam !== '') {
+      const cleanParam = String(versionParam).replace(/^Q/i, '').trim();
+      targetVersion = event.versions.find(
+        v => String(v.versionNumber) === cleanParam || String(v.quotationNumber) === cleanParam
+      );
+    }
+    if (!targetVersion && event.agreementVersionNumber) {
+      targetVersion = event.versions.find(v => v.versionNumber === event.agreementVersionNumber);
+    }
+    if (!targetVersion && event.activeVersionNumber) {
+      targetVersion = event.versions.find(v => v.versionNumber === event.activeVersionNumber);
+    }
+    if (!targetVersion) {
+      targetVersion = event.versions[event.versions.length - 1];
+    }
+  }
+
+  // Fallback if no version snapshot exists
+  if (!targetVersion) {
+    targetVersion = {
+      versionNumber: 1,
+      quotationNumber: '1',
+      versionName: 'Quotation 1 (Initial Quote)',
+      isAgreement: false,
+      date: event.eventDate ? new Date(event.eventDate).toISOString().split('T')[0] : '',
+      subEventList: (event.subEvents || []).map(se => ({
+        name: se.name,
+        services: (se.services || []).map(s => ({ name: s.name, price: s.price, quantity: s.quantity || 1 }))
+      })),
+      deliverables: (event.deliverables || []).map(d => ({ name: typeof d === 'string' ? d : d.name, price: 0 })),
+      complimentries: (event.complimentaries || []).map(c => ({ name: typeof c === 'string' ? c : c.name, price: 0 })),
+      addOns: [],
+      album: { enabled: false, numberOfAlbums: 1, sheets: 0, pricePerSheet: 500 },
+      totalAmount: Number(event.totalAmount) > 0 ? Number(event.totalAmount) : ((event.finalTotal || 0) + Number(event.discount || event.discountAmount || 0)),
+      discount: Number(event.discount || event.discountAmount || 0),
+      discountPercentage: Number(event.discountPercentage || 0),
+      discountType: event.discountType || 'amount',
+      paidAmount: event.paidAmount || 0,
+      pendingAmount: Math.max(0, (event.netPayable || event.finalTotal || 0) - (event.paidAmount || 0))
+    };
+  }
+
+  const isAgreement = Boolean(targetVersion.isAgreement);
+  const versionTag = targetVersion.quotationNumber || String(targetVersion.versionNumber || '1');
+  const isVersionedAgreement = isAgreement && versionTag && versionTag !== '1' && versionTag !== '1.0';
+  const safeClient = String(event.customerName || 'Client').trim().replace(/[^a-zA-Z0-9]/g, '_');
+  const safeEvent = String(event.eventName || 'Event').trim().replace(/[^a-zA-Z0-9]/g, '_');
+
+  const filename = isAgreement
+    ? (isVersionedAgreement
+        ? `${safeClient}_${safeEvent}_Final_Agreement_v${versionTag}.pdf`
+        : `${safeClient}_${safeEvent}_Agreement.pdf`)
+    : `${safeClient}_${safeEvent}_Quotation_${versionTag}.pdf`;
+
+  const docUniqueId = isAgreement
+    ? (targetVersion.agreementId || targetVersion.quotationId || `AGR-${String(event._id || '').slice(-6).toUpperCase()}`)
+    : (targetVersion.quotationId || `QTN-${String(event._id || '').slice(-6).toUpperCase()}`);
+
+  const totalGross = Number(targetVersion.totalAmount || 0);
+  const discountVal = Number(targetVersion.discount || 0);
+  const finalNet = Math.max(0, totalGross - discountVal);
+  const paidVal = resolveLivePaidAmount(event, targetVersion);
+  const pendingVal = Math.max(0, finalNet - paidVal);
+  const discountLabel = targetVersion.discountType === 'percentage' && targetVersion.discountPercentage > 0
+    ? `Discount (${targetVersion.discountPercentage}%):`
+    : 'Discount:';
+
+  const deliverables = targetVersion.deliverables || [];
+  const hasEventAlbumAdded = Boolean(
+    targetVersion.album?.enabled ||
+    (targetVersion.album?.cost && targetVersion.album.cost > 0) ||
+    Number(targetVersion.album?.sheets || 0) > 0 ||
+    (Array.isArray(deliverables) && deliverables.some(d => /album/i.test(typeof d === 'string' ? d : (d.name || ''))))
+  );
+
+  const shootDateDisplay = targetVersion.date
+    ? formatPDFDate(targetVersion.date)
+    : formatPDFDate(event.eventDate, event.createdAt);
+
+  const docCreatedDate = targetVersion.createdAt
+    ? formatPDFDate(targetVersion.createdAt)
+    : (event.createdAt ? formatPDFDate(event.createdAt) : formatPDFDate(new Date()));
+
+  const isInvoice = Boolean(options.asInvoice) && !isAgreement;
+  const coverFooterText = isInvoice
+    ? 'Premium Photography & Cinematic Films Event Invoice'
+    : (isAgreement
+        ? (isVersionedAgreement
+            ? `Premium Photography & Cinematic Films Final Agreement (Version ${versionTag})`
+            : 'Premium Photography & Cinematic Films Agreement')
+        : `Premium Photography & Cinematic Films Quotation (Q ${versionTag})`);
+
+  const pdfBuffer = await renderUnifiedStudioPDF({
+    coverFooterText,
+    mainHeaderTitle: isAgreement ? 'FINAL AGREEMENT' : (isInvoice ? 'EVENT INVOICE' : 'QUOTATION'),
+    dateLabel: isAgreement ? 'Agreement Date' : (isInvoice ? 'Invoice Date' : 'Quotation Date'),
+    docCreatedDate,
+    subTitle: isAgreement ? 'FINALIZED SHOOT AGREEMENT' : (isInvoice ? 'EVENT INVOICE STATEMENT' : 'CUSTOM QUOTATION PROPOSAL'),
+    docNumberLabel: `${isAgreement ? 'Agreement' : (isInvoice ? 'Invoice' : 'Quotation')} #: ${docUniqueId}`,
+    customerName: event.customerName || 'Client',
+    email: event.email || 'N/A',
+    phone: event.phone || 'N/A',
+    eventName: event.eventName || 'N/A',
+    shootDateDisplay,
+    location: event.location || 'Studio / On-Location',
+    subEventList: targetVersion.subEventList || [],
+    album: targetVersion.album || null,
+    addOns: targetVersion.addOns || [],
+    deliverables,
+    complimentaries: targetVersion.complimentries || [],
+    hasAlbumAdded: hasEventAlbumAdded,
+    totalGross,
+    discountVal,
+    discountLabel,
+    finalNet,
+    paidVal,
+    pendingVal,
+    showPayments: true
+  });
+
+  return { pdfBuffer, filename, targetVersion, isAgreement };
 };
 
 /**
@@ -1805,4 +1012,3 @@ export const generatePaymentReceiptPDF = (payment, event, studioInfo = {}) => {
     }
   });
 };
-
