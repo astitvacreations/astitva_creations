@@ -128,7 +128,7 @@ const renderUnifiedStudioPDF = ({
       doc.fillColor(COLOR_GOLD)
          .fontSize(10.5)
          .font('TheSeasons')
-         .text('Wedding Photography and Videography', headerBlockX, 40, { align: 'right', width: headerBlockW });
+         .text('Wedding photography & videography', headerBlockX, 40, { align: 'right', width: headerBlockW });
 
       doc.fillColor(COLOR_GOLD)
          .font('TheSeasons')
